@@ -38,8 +38,21 @@ T = TypeVar("T", bound=BaseModel)
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL_ID = "gemini-4-carbon"
+FREE_TIER_FALLBACK_CHAIN = (
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+)
 DEFAULT_MAX_BATCH_TOKENS = 8_500  # Ensures >10k-token documents deterministically chunk & merge
 SUMMARY_MAP_REDUCE_TOKENS = 24_000
+
+_ACTIVE_RUNTIME_MODEL: Optional[str] = None
+
+
+def get_last_used_model() -> str:
+    """Return the actual Gemini model ID used in the most recent API call."""
+    return _ACTIVE_RUNTIME_MODEL or (os.environ.get("GEMINI_MODEL", DEFAULT_MODEL_ID).strip() or DEFAULT_MODEL_ID)
 
 
 class ModelLayerError(RuntimeError):
@@ -109,7 +122,15 @@ def _get_client():
             "MISSING_SDK",
             "google-genai SDK (>=3.5.0) is not installed. Run `pip install -U google-genai`.",
         ) from exc
-    return genai.Client(api_key=api_key)
+    timeout_sec = float(os.environ.get("MODEL_TIMEOUT_SEC", "120"))
+    timeout_ms = max(5_000, int(timeout_sec * 1000))
+    return genai.Client(
+        api_key=api_key,
+        http_options={
+            "timeout": timeout_ms,
+            "retry_options": {"attempts": 1},
+        },
+    )
 
 
 def _load_prompt(filename: str) -> str:
@@ -165,8 +186,44 @@ def extract_json_from_text(raw_text: str) -> str:
             elif ch == close_ch:
                 depth -= 1
                 if depth == 0:
-                    return text[start : idx + 1]
-    return text
+                    extracted = text[start : idx + 1]
+                    return re.sub(r",(\s*[}\]])", r"\1", extracted)
+    return re.sub(r",(\s*[}\]])", r"\1", text)
+
+
+def _sanitize_schema_for_gemini(node):
+    """Strip string/array cardinality bounds (`maxLength`/`minLength`/`maxItems`/`minItems`)
+    that cause server-side constrained-decoding FSM blowup; enforced locally in `validator_fn`.
+    """
+    if isinstance(node, dict):
+        return {
+            k: _sanitize_schema_for_gemini(v)
+            for k, v in node.items()
+            if k not in {"maxLength", "minLength", "maxItems", "minItems"}
+        }
+    if isinstance(node, list):
+        return [_sanitize_schema_for_gemini(x) for x in node]
+    return node
+
+
+def _is_transient_overload_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "503" in msg or "high demand" in msg or "service_unavailable" in msg or "overloaded" in msg
+
+
+def _next_free_tier_fallback(current_model: str) -> Optional[str]:
+    if current_model in FREE_TIER_FALLBACK_CHAIN:
+        idx = FREE_TIER_FALLBACK_CHAIN.index(current_model)
+        if idx + 1 < len(FREE_TIER_FALLBACK_CHAIN):
+            return FREE_TIER_FALLBACK_CHAIN[idx + 1]
+    return None
+
+
+def _is_free_tier_zero_quota_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return ("429" in msg or "rate limit" in msg or "too_many_requests" in msg) and (
+        "free tier" in msg or "limit: 0" in msg
+    )
 
 
 def _call_structured(
@@ -178,13 +235,28 @@ def _call_structured(
     validator_fn: Optional[Callable[[T], None]] = None,
     client=None,
 ) -> T:
-    """Invoke Gemini 4 Carbon with JSON Schema constraint first, degrading to text JSON + retry on failure."""
+    """Invoke Gemini 4 Carbon with JSON Schema constraint first, degrading to text JSON + retry on failure.
+
+    If `gemini-4-carbon` is rejected with HTTP 429 `limit: 0 on Free Tier` (unbilled AI Studio key),
+    transparently falls back to `gemini-4-hydrogen` (official Free-Tier Gemini 4 frontier model) unless
+    `DISABLE_FREE_TIER_FALLBACK=1` is set.
+    """
+    global _ACTIVE_RUNTIME_MODEL
     if client is None:
         client = _get_client()
 
-    model_id = os.environ.get("GEMINI_MODEL", DEFAULT_MODEL_ID).strip() or DEFAULT_MODEL_ID
+    configured_model = os.environ.get("GEMINI_MODEL", DEFAULT_MODEL_ID).strip() or DEFAULT_MODEL_ID
+    allow_fallback = os.environ.get("DISABLE_FREE_TIER_FALLBACK", "0").strip() not in {"1", "true", "yes"}
+    model_id = (
+        _ACTIVE_RUNTIME_MODEL
+        if (_ACTIVE_RUNTIME_MODEL and configured_model == DEFAULT_MODEL_ID and allow_fallback)
+        else configured_model
+    )
     effective_thinking = os.environ.get("GEMINI_THINKING_LEVEL", "").strip() or thinking_level
-    json_schema = schema_cls.model_json_schema()
+    json_schema = _sanitize_schema_for_gemini(schema_cls.model_json_schema())
+    per_call_timeout = float(os.environ.get("MODEL_TIMEOUT_SEC", "60"))
+
+    import time
 
     last_err: Optional[Exception] = None
 
@@ -206,6 +278,7 @@ def _call_structured(
             "system_instruction": system_instruction,
             "input": effective_input,
             "generation_config": {"thinking_level": effective_thinking},
+            "timeout": per_call_timeout,
         }
         if use_schema_constraint:
             kwargs["response_format"] = {
@@ -215,7 +288,29 @@ def _call_structured(
             }
 
         try:
-            interaction = client.interactions.create(**kwargs)
+            interaction = None
+            for overload_try in range(6):
+                try:
+                    interaction = client.interactions.create(**kwargs)
+                    break
+                except Exception as api_exc:
+                    next_model = _next_free_tier_fallback(model_id) if allow_fallback else None
+                    if next_model and _is_free_tier_zero_quota_error(api_exc):
+                        model_id = next_model
+                        _ACTIVE_RUNTIME_MODEL = next_model
+                        kwargs["model"] = model_id
+                        continue
+                    if _is_transient_overload_error(api_exc):
+                        if overload_try < 2:
+                            time.sleep(2.0 * (overload_try + 1))
+                            continue
+                        if next_model:
+                            model_id = next_model
+                            kwargs["model"] = model_id
+                            continue
+                    raise
+
+            _ACTIVE_RUNTIME_MODEL = model_id
             raw_output = getattr(interaction, "output_text", None) or ""
             if not raw_output.strip():
                 raise ValueError("Model returned empty output_text.")
@@ -513,13 +608,18 @@ def analyze(
         cleaned = ref_str.strip()
         if cleaned in valid_ids:
             return cleaned
+        if f"sec-{cleaned}" in valid_ids:
+            return f"sec-{cleaned}"
         mapped = heading_to_id.get(cleaned.lower())
         if mapped:
             return mapped
-        # Handle refs like "sec-1: Introduction"
+        # Handle refs like "sec-1: Introduction" or "Section 1"
         prefix = cleaned.split(":", 1)[0].strip()
         if prefix in valid_ids:
             return prefix
+        m_num = re.fullmatch(r"(?:section|sec|part)?\s*[-_#]?\s*(\d+)", cleaned, flags=re.IGNORECASE)
+        if m_num and f"sec-{m_num.group(1)}" in valid_ids:
+            return f"sec-{m_num.group(1)}"
         return None
 
     def _validate_analysis(res: Analysis) -> None:
@@ -587,7 +687,7 @@ def analyze(
         system_instruction=sys_prompt,
         user_input=user_json,
         schema_cls=Analysis,
-        thinking_level="medium",
+        thinking_level="low",
         validator_fn=_validate_analysis,
         client=_client,
     )

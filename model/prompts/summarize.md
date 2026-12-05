@@ -34,7 +34,7 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 ```
 
 ## Hard Prohibitions & Quality Rules
-1. **Length Cap**: `executive_summary` MUST be `<= 300` characters (for CJK) or words, concise and dense.
+1. **Length Cap**: Keep `executive_summary` concise: aim for **120–200 CJK characters** so total string length (including punctuation and inline math symbols) NEVER exceeds `260` characters (hard system gate: `<= 300`).
 2. **Bullet Count**: `key_points` MUST contain between **3 and 8** distinct takeaways.
 3. **Section ID Alignment**: `section_summaries` MUST cover every input section and preserve its exact `id` (`"sec-1"`, `"sec-2"`, ...).
 4. **Zero Hallucination**: Never introduce external facts, unstated complexity bounds, or invented experimental metrics.

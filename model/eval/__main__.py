@@ -17,7 +17,18 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from model.client import ModelLayerError, _resolve_google_api_key, analyze, summarize, translate
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from model.client import (
+    ModelLayerError,
+    _resolve_google_api_key,
+    analyze,
+    get_last_used_model,
+    summarize,
+    translate,
+)
 from model.eval.metrics import evaluate_sample
 from model.schemas import (
     Analysis,
@@ -186,13 +197,25 @@ def main(argv: list[str] | None = None) -> int:
 
         if use_offline:
             tr, sm, an = _offline_reference_runner(payload, doc)
+            sample_mode = mode
         else:
+            print(f"[model.eval] Running live translate on {doc.id}...", flush=True)
             tr = translate(doc, ["zh"])
+            print(f"[model.eval] Running live summarize on {doc.id}...", flush=True)
             sm = summarize(doc)
+            print(f"[model.eval] Running live analyze on {doc.id}...", flush=True)
             an = analyze(doc, helper_lang="zh")
+            actual_model = get_last_used_model()
+            configured = os.environ.get("GEMINI_MODEL", "gemini-4-carbon").strip() or "gemini-4-carbon"
+            if actual_model != configured:
+                mode = f"live ({configured} -> Free-Tier fallback: {actual_model})"
+            else:
+                mode = f"live ({actual_model})"
+            sample_mode = mode
+            print(f"[model.eval] Completed {doc.id} via {actual_model}.", flush=True)
 
         out_bundle = {
-            "mode": mode,
+            "mode": sample_mode,
             "document_id": doc.id,
             "translation": tr.model_dump(),
             "summary": sm.model_dump(),

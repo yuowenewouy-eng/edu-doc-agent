@@ -1,6 +1,6 @@
 # Role C Quality Self-Check Audit (`self_check_checklist.md`)
 
-- **Mode**: `offline-reference`
+- **Mode**: `live (gemini-4-carbon -> Free-Tier fallback: gemini-3.5-flash-lite)`
 
 | Check Item (R7 / R8) | Verification Result | Evidence |
 |---|---|---|

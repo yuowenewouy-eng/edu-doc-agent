@@ -367,6 +367,34 @@ class TestApiKeyIsolation(unittest.TestCase):
                     summarize(doc)
                 self.assertEqual(ctx.exception.code, "MISSING_API_KEY")
 
+    def test_free_tier_zero_quota_auto_fallback_to_hydrogen(self):
+        import model.client as mc
+
+        mc._ACTIVE_RUNTIME_MODEL = None
+        doc = make_doc()
+        valid_summary = json.dumps(
+            {
+                "executive_summary": "免费层自动无缝降级至 gemini-4-hydrogen 生成的摘要。",
+                "key_points": ["要点1", "要点2", "要点3"],
+                "section_summaries": [
+                    {"id": "sec-1", "heading": "H1", "summary": "S1"},
+                    {"id": "sec-2", "heading": "H2", "summary": "S2"},
+                ],
+            },
+            ensure_ascii=False,
+        )
+        client = ScriptedClient(
+            [
+                RuntimeError("429 Rate limit exceeded for model gemini-4-carbon (limit: 0 input tokens per minute on Free Tier)"),
+                valid_summary,
+            ]
+        )
+        res = summarize(doc, _client=client)
+        self.assertEqual(client.calls[0]["model"], "gemini-4-carbon")
+        self.assertEqual(client.calls[1]["model"], "gemini-4-hydrogen")
+        self.assertIn("gemini-4-hydrogen", res.executive_summary)
+        mc._ACTIVE_RUNTIME_MODEL = None
+
 
 if __name__ == "__main__":
     unittest.main()
