@@ -1,0 +1,53 @@
+{
+  "generated_at": "2026-12-05T05:50:06.029601+00:00",
+  "mode": "offline-reference",
+  "overall_gate": "PASS",
+  "aggregate": {
+    "samples_evaluated": 2,
+    "avg_protected_span_rate": 1.0,
+    "avg_term_hit_rate": 1.0,
+    "avg_term_consistency_rate": 1.0,
+    "avg_fact_retention_rate": 1.0,
+    "avg_chrf2_score": 100.0
+  },
+  "samples": [
+    {
+      "sample_id": "eval_os_01",
+      "schema_valid": true,
+      "section_id_alignment": true,
+      "protected_spans_total": 9,
+      "protected_spans_preserved": 9,
+      "protected_span_rate": 1.0,
+      "missing_spans": [],
+      "term_hit_rate": 1.0,
+      "term_consistency_rate": 1.0,
+      "proper_noun_annotation_rate": 1.0,
+      "length_ratio": 0.744,
+      "length_ratio_ok": true,
+      "fact_retention_rate": 1.0,
+      "chrf2_score": 100.0,
+      "summary_valid": true,
+      "quiz_count": 3,
+      "analysis_valid": true
+    },
+    {
+      "sample_id": "eval_dl_02",
+      "schema_valid": true,
+      "section_id_alignment": true,
+      "protected_spans_total": 11,
+      "protected_spans_preserved": 11,
+      "protected_span_rate": 1.0,
+      "missing_spans": [],
+      "term_hit_rate": 1.0,
+      "term_consistency_rate": 1.0,
+      "proper_noun_annotation_rate": 1.0,
+      "length_ratio": 0.746,
+      "length_ratio_ok": true,
+      "fact_retention_rate": 1.0,
+      "chrf2_score": 100.0,
+      "summary_valid": true,
+      "quiz_count": 3,
+      "analysis_valid": true
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "document": {
+    "id": "eval_dl_02",
+    "title": "Deep Learning: Scaled Dot-Product Attention in Transformer",
+    "source_lang": "en",
+    "mime_type": "text/markdown",
+    "sections": [
+      {
+        "id": "sec-1",
+        "level": 1,
+        "heading": "1. Self-Attention Mechanism in Transformer",
+        "content_md": "Unlike recurrent networks, the **Transformer** relies entirely on **Self-Attention** to model global token dependencies in $O(1)$ sequential operations [1]. Given query, key, and value matrices, **Scaled Dot-Product Attention** computes:\n\n$$\\text{Attention}(Q, K, V) = \\text{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V$$"
+      },
+      {
+        "id": "sec-2",
+        "level": 1,
+        "heading": "2. Complexity Table & PyTorch Implementation",
+        "content_md": "In the **Transformer**, scaling by $\\frac{1}{\\sqrt{d_k}}$ prevents **Self-Attention** dot products from pushing softmax into tiny-gradient regions when $d_k = 64$ [2].\n\n| Layer Type | Complexity per Layer | Sequential Ops |\n|---|---|---|\n| Self-Attention | $O(n^2 \\cdot d)$ | $O(1)$ |\n| Recurrent | $O(n \\cdot d^2)$ | $O(n)$ |\n\n```python\nscores = (Q @ K.transpose(-2, -1)) / math.sqrt(d_k)\nweights = torch.softmax(scores, dim=-1)\n```"
+      }
+    ],
+    "meta": {
+      "filename": "transformer_attention.md",
+      "uploaded_at": "2026-12-05T00:00:00Z",
+      "ocr_used": false,
+      "page_count": 2
+    }
+  },
+  "expected_terms": {
+    "Transformer": "Transformer",
+    "Self-Attention": "自注意力",
+    "Scaled Dot-Product Attention": "缩放点积注意力"
+  },
+  "required_facts": [
+    "[1]",
+    "[2]",
+    "$O(1)$",
+    "$d_k = 64$"
+  ],
+  "reference_zh_sections": {
+    "sec-1": "与循环网络不同，**Transformer（Transformer 模型）**完全依赖**自注意力（Self-Attention）**在 $O(1)$ 次顺序操作中建模全局词元依赖关系 [1]。给定查询、键与值矩阵，**缩放点积注意力（Scaled Dot-Product Attention）**计算如下：\n\n$$\\text{Attention}(Q, K, V) = \\text{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V$$",
+    "sec-2": "在 **Transformer** 中，乘以缩放因子 $\\frac{1}{\\sqrt{d_k}}$ 可防止当 $d_k = 64$ 时**自注意力**点积过大导致 softmax 落入梯度极小的饱和区 [2]。\n\n| 层类型 | 每层复杂度 | 顺序操作数 |\n|---|---|---|\n| 自注意力 | $O(n^2 \\cdot d)$ | $O(1)$ |\n| 循环层 | $O(n \\cdot d^2)$ | $O(n)$ |\n\n```python\nscores = (Q @ K.transpose(-2, -1)) / math.sqrt(d_k)\nweights = torch.softmax(scores, dim=-1)\n```"
+  }
+}

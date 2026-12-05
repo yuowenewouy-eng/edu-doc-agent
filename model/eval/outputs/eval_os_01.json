@@ -1,0 +1,173 @@
+{
+  "mode": "offline-reference",
+  "document_id": "eval_os_01",
+  "translation": {
+    "target_langs": [
+      "zh"
+    ],
+    "items": [
+      {
+        "lang": "zh",
+        "sections": [
+          {
+            "id": "sec-1",
+            "heading": "[ZH] 1. Process Control Block and Context Switch",
+            "content_md": "每个**进程（Process）**在操作系统中均由一个**进程控制块（Process Control Block）**表示 [1]。在**上下文切换（Context Switch）**期间，内核将 CPU 寄存器保存到当前**进程控制块**中，并恢复下一个**进程**的状态 [2]。\n\n![pcb](/api/documents/eval_os_01/assets/pcb_layout.png)"
+          },
+          {
+            "id": "sec-2",
+            "heading": "[ZH] 2. Scheduling Metrics & Code",
+            "content_md": "对于每个**进程**，周转时间定义为 $T_{turnaround} = T_{completion} - T_{arrival}$，在 $n$ 个实例上的平均值为：\n\n$$\\bar{T} = \\frac{1}{n}\\sum_{i=1}^{n} (C_i - A_i)$$\n\n| 指标 | 公式 | 优化目标 |\n|---|---|---|\n| 周转时间 | $C_i - A_i$ | 最小化 |\n| 等待时间 | $T_i - B_i$ | 最小化 |\n\n```c\nvoid schedule_next(pcb_t *prev, pcb_t *next) {\n    save_context(prev);\n    restore_context(next);\n}\n```"
+          }
+        ],
+        "glossary": [
+          {
+            "src": "Process",
+            "tgt": "进程",
+            "lang": "zh"
+          },
+          {
+            "src": "Process Control Block",
+            "tgt": "进程控制块",
+            "lang": "zh"
+          },
+          {
+            "src": "Context Switch",
+            "tgt": "上下文切换",
+            "lang": "zh"
+          }
+        ]
+      }
+    ]
+  },
+  "summary": {
+    "executive_summary": "《Operating Systems: Process Scheduling & Turnaround Time》共 2 节，系统阐述核心机制、数学公式与代码实现。",
+    "key_points": [
+      "第 1 节核心内容：1. Process Control Block and Context Switch",
+      "第 2 节核心内容：2. Scheduling Metrics & Code",
+      "保留全部形式化公式与实现细节"
+    ],
+    "section_summaries": [
+      {
+        "id": "sec-1",
+        "heading": "1. Process Control Block and Context Switch",
+        "summary": "总结 1. Process Control Block and Context Switch 的核心定义与推导。"
+      },
+      {
+        "id": "sec-2",
+        "heading": "2. Scheduling Metrics & Code",
+        "summary": "总结 2. Scheduling Metrics & Code 的核心定义与推导。"
+      }
+    ]
+  },
+  "analysis": {
+    "helper_lang": "zh",
+    "structure": [
+      {
+        "id": "sec-1",
+        "heading": "1. Process Control Block and Context Switch",
+        "level": 1,
+        "purpose": "建立形式化定义与工程实现对照"
+      },
+      {
+        "id": "sec-2",
+        "heading": "2. Scheduling Metrics & Code",
+        "level": 1,
+        "purpose": "建立形式化定义与工程实现对照"
+      }
+    ],
+    "key_terms": [
+      {
+        "term": "Process",
+        "translation": "进程",
+        "definition": "Process（进程）在本讲义中的核心技术概念定义。",
+        "context": "见章节 sec-1"
+      },
+      {
+        "term": "Process Control Block",
+        "translation": "进程控制块",
+        "definition": "Process Control Block（进程控制块）在本讲义中的核心技术概念定义。",
+        "context": "见章节 sec-1"
+      },
+      {
+        "term": "Context Switch",
+        "translation": "上下文切换",
+        "definition": "Context Switch（上下文切换）在本讲义中的核心技术概念定义。",
+        "context": "见章节 sec-1"
+      }
+    ],
+    "difficult_points": [
+      {
+        "point": "数学公式符号与代码张量/结构体的映射关系",
+        "reason": "理论推导采用集合/矩阵记号，代码实现涉及内存与维度细节。",
+        "prerequisite": "线性代数/离散数学与基础系统编程"
+      }
+    ],
+    "suggested_study_order": [
+      "精读 sec-1: 1. Process Control Block and Context Switch",
+      "精读 sec-2: 2. Scheduling Metrics & Code"
+    ],
+    "outline": {
+      "objectives": [
+        "准确掌握核心专业术语双语定义",
+        "理解公式推导与代码实现的一一对应"
+      ],
+      "sections": [
+        {
+          "id": "sec-1",
+          "title": "1. Process Control Block and Context Switch",
+          "points": [
+            "核心术语定义",
+            "数学表达式与代码剖析"
+          ]
+        },
+        {
+          "id": "sec-2",
+          "title": "2. Scheduling Metrics & Code",
+          "points": [
+            "核心术语定义",
+            "数学表达式与代码剖析"
+          ]
+        }
+      ]
+    },
+    "quiz": [
+      {
+        "question": "Which section introduces '1. Process Control Block and Context Switch'?",
+        "options": [
+          "1. Process Control Block and Context Switch",
+          "Bibliography",
+          "Appendix",
+          "Glossary"
+        ],
+        "answer_index": 0,
+        "explanation": "首节 sec-1 直接给出了该核心主题的定义。",
+        "source_ref": "sec-1"
+      },
+      {
+        "question": "Why must mathematical formulas and fenced code blocks remain verbatim during translation?",
+        "options": [
+          "To preserve exact mathematical and syntactic semantics",
+          "To reduce network bandwidth",
+          "Because Markdown disallows Unicode",
+          "To skip section indexing"
+        ],
+        "answer_index": 0,
+        "explanation": "公式与代码具有严格形式化语义，任何改动都会破坏学术准确性。",
+        "source_ref": "sec-2"
+      },
+      {
+        "question": "Which key concept is discussed across 'Operating Systems: Process Scheduling & Turnaround Time'?",
+        "options": [
+          "Process",
+          "SMTP Mail Relay",
+          "BGP Route Flap Damping",
+          "JPEG Chroma Subsampling"
+        ],
+        "answer_index": 0,
+        "explanation": "该术语是《Operating Systems: Process Scheduling & Turnaround Time》贯穿全文的核心概念。",
+        "source_ref": "sec-1"
+      }
+    ]
+  }
+}
