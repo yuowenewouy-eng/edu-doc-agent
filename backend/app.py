@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -143,7 +143,11 @@ def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
         raise last_exc  # type: ignore[misc]
 
     @app.post("/api/documents/{doc_id}/translate", response_model=TriggerTaskResponse, status_code=202)
-    async def trigger_translate(doc_id: str, req: TranslateRequest = TranslateRequest()):
+    async def trigger_translate(
+        doc_id: str,
+        background_tasks: BackgroundTasks,
+        req: TranslateRequest = TranslateRequest(),
+    ):
         record = store.get(doc_id)
         if not record:
             raise ApiException("DOCUMENT_NOT_FOUND", f"Document '{doc_id}' does not exist.", 404)
@@ -200,11 +204,15 @@ def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
 
                 store.update_tasks(doc_id, _fail)
 
-        asyncio.create_task(_worker())
+        background_tasks.add_task(_worker)
         return TriggerTaskResponse(id=doc_id, task="translation", status="running")
 
     @app.post("/api/documents/{doc_id}/summarize", response_model=TriggerTaskResponse, status_code=202)
-    async def trigger_summarize(doc_id: str, req: SummarizeRequest = SummarizeRequest()):
+    async def trigger_summarize(
+        doc_id: str,
+        background_tasks: BackgroundTasks,
+        req: SummarizeRequest = SummarizeRequest(),
+    ):
         record = store.get(doc_id)
         if not record:
             raise ApiException("DOCUMENT_NOT_FOUND", f"Document '{doc_id}' does not exist.", 404)
@@ -243,11 +251,15 @@ def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
 
                 store.update_tasks(doc_id, _fail)
 
-        asyncio.create_task(_worker())
+        background_tasks.add_task(_worker)
         return TriggerTaskResponse(id=doc_id, task="summary", status="running")
 
     @app.post("/api/documents/{doc_id}/analyze", response_model=TriggerTaskResponse, status_code=202)
-    async def trigger_analyze(doc_id: str, req: AnalyzeRequest = AnalyzeRequest()):
+    async def trigger_analyze(
+        doc_id: str,
+        background_tasks: BackgroundTasks,
+        req: AnalyzeRequest = AnalyzeRequest(),
+    ):
         record = store.get(doc_id)
         if not record:
             raise ApiException("DOCUMENT_NOT_FOUND", f"Document '{doc_id}' does not exist.", 404)
@@ -290,7 +302,7 @@ def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
 
                 store.update_tasks(doc_id, _fail)
 
-        asyncio.create_task(_worker())
+        background_tasks.add_task(_worker)
         return TriggerTaskResponse(id=doc_id, task="analysis", status="running")
 
     # Single-container SPA hosting for hackathon Live Link deployment

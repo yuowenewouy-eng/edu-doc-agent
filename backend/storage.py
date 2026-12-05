@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import closing, contextmanager
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from model.schemas import Document, DocumentDetailResponse, DocumentTasksBundle, ErrorDetail
 
@@ -19,10 +20,11 @@ class DocumentStore:
         self._init_db()
         self._recover_stale_running_tasks()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        return conn
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(str(self.db_path), check_same_thread=False)) as conn:
+            conn.row_factory = sqlite3.Row
+            yield conn
 
     def _init_db(self) -> None:
         with self._lock, self._connect() as conn:

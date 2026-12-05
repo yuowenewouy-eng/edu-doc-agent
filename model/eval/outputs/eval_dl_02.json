@@ -1,0 +1,158 @@
+{
+  "mode": "live (gemini-4-carbon -> Free-Tier fallback: gemini-3.5-flash-lite)",
+  "document_id": "eval_dl_02",
+  "translation": {
+    "target_langs": [
+      "zh"
+    ],
+    "items": [
+      {
+        "lang": "zh",
+        "sections": [
+          {
+            "id": "sec-1",
+            "heading": "1. Transformer 中的自注意力机制",
+            "content_md": "与循环神经网络不同，**Transformer** 完全依赖**自注意力（Self-Attention）**机制来以 $O(1)$ 的顺序操作对全局词元依赖关系进行建模 [1]。给定查询矩阵、键矩阵和值矩阵，**缩放点积注意力（Scaled Dot-Product Attention）**的计算公式为：\n\n$$\\text{Attention}(Q, K, V) = \\text{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V$$"
+          },
+          {
+            "id": "sec-2",
+            "heading": "2. 复杂度表格与 PyTorch 实现",
+            "content_md": "在 **Transformer** 中，当 $d_k = 64$ 时，通过除以 $\\frac{1}{\\sqrt{d_k}}$ 可以防止**自注意力（Self-Attention）**的点积结果将 softmax 函数推入梯度极小的区域 [2]。\n\n| 层类型 | 单层复杂度 | 顺序操作 |\n|---|---|---|\n| 自注意力 (Self-Attention) | $O(n^2 \\cdot d)$ | $O(1)$ |\n| 循环 (Recurrent) | $O(n \\cdot d^2)$ | $O(n)$ |\n\n```python\nscores = (Q @ K.transpose(-2, -1)) / math.sqrt(d_k)\nweights = torch.softmax(scores, dim=-1)\n```"
+          }
+        ],
+        "glossary": []
+      }
+    ]
+  },
+  "summary": {
+    "executive_summary": "This document covers the Scaled Dot-Product Attention mechanism used in Transformers, contrasting its O(1) sequential operations and O(n^2 * d) complexity with recurrent networks, and explaining the scaling factor used to prevent vanishing gradients in softmax.",
+    "key_points": [
+      "Transformers rely entirely on Self-Attention to model global token dependencies in O(1) sequential operations.",
+      "Scaled Dot-Product Attention is computed as softmax(QK^T / sqrt(d_k))V.",
+      "Scaling by 1/sqrt(d_k) prevents softmax from entering tiny-gradient regions for large key dimensions like d_k = 64."
+    ],
+    "section_summaries": [
+      {
+        "id": "sec-1",
+        "heading": "1. Self-Attention Mechanism in Transformer",
+        "summary": "Introduces the Transformer's reliance on Self-Attention for global token dependencies and defines the Scaled Dot-Product Attention formula using query, key, and value matrices."
+      },
+      {
+        "id": "sec-2",
+        "heading": "2. Complexity Table & PyTorch Implementation",
+        "summary": "Explains the purpose of the 1/sqrt(d_k) scaling factor, provides a complexity comparison between Self-Attention and recurrent layers, and includes a PyTorch implementation snippet."
+      }
+    ]
+  },
+  "analysis": {
+    "helper_lang": "zh",
+    "structure": [
+      {
+        "id": "sec-1",
+        "heading": "1. Self-Attention Mechanism in Transformer",
+        "level": 1,
+        "purpose": "Introduce the foundational concept of self-attention and the scaled dot-product attention formula."
+      },
+      {
+        "id": "sec-2",
+        "heading": "2. Complexity Table & PyTorch Implementation",
+        "level": 1,
+        "purpose": "Explain the scaling factor's mathematical role, compare computational complexity, and show code implementation."
+      }
+    ],
+    "key_terms": [
+      {
+        "term": "Transformer",
+        "translation": "变换器模型",
+        "definition": "A deep learning architecture based entirely on attention mechanisms, dispensing with recurrence and convolutions entirely.",
+        "context": "The Transformer relies entirely on Self-Attention to model global token dependencies."
+      },
+      {
+        "term": "Self-Attention",
+        "translation": "自注意力机制",
+        "definition": "An attention mechanism relating different positions of a single sequence to compute a representation of the sequence.",
+        "context": "Unlike recurrent networks, the Transformer relies entirely on Self-Attention."
+      },
+      {
+        "term": "Scaled Dot-Product Attention",
+        "translation": "缩放点积注意力",
+        "definition": "The core attention function used in Transformers, scaled by the square root of the key dimension.",
+        "context": "Scaled Dot-Product Attention computes Attention(Q, K, V) = softmax(QK^T / sqrt(d_k))V."
+      }
+    ],
+    "difficult_points": [
+      {
+        "point": "Scaling factor 1 / sqrt(d_k)",
+        "reason": "It's non-intuitive why dividing by the square root of the key dimension prevents vanishing gradients in softmax.",
+        "prerequisite": "Basic probability, softmax function behavior with large inputs, and matrix multiplication."
+      }
+    ],
+    "suggested_study_order": [
+      "sec-1",
+      "sec-2"
+    ],
+    "outline": {
+      "objectives": [
+        "Understand the self-attention mechanism in Transformers.",
+        "Analyze the scaled dot-product attention formula and its computational complexity."
+      ],
+      "sections": [
+        {
+          "id": "sec-1",
+          "title": "Self-Attention Mechanism",
+          "points": [
+            "Global token dependency modeling",
+            "Scaled Dot-Product Attention formula definition"
+          ]
+        },
+        {
+          "id": "sec-2",
+          "title": "Complexity and Implementation",
+          "points": [
+            "Role of the scaling factor",
+            "Complexity comparison between Self-Attention and Recurrent layers",
+            "PyTorch code snippet for attention scores"
+          ]
+        }
+      ]
+    },
+    "quiz": [
+      {
+        "question": "What is the primary sequential operation complexity of Self-Attention?",
+        "options": [
+          "O(n)",
+          "O(1)",
+          "O(n^2)",
+          "O(d^2)"
+        ],
+        "answer_index": 1,
+        "explanation": "According to the complexity table, Self-Attention has O(1) sequential operations.",
+        "source_ref": "sec-2"
+      },
+      {
+        "question": "What purpose does scaling by 1/sqrt(d_k) serve in Scaled Dot-Product Attention?",
+        "options": [
+          "It increases the matrix multiplication speed.",
+          "It prevents softmax from entering tiny-gradient regions.",
+          "It normalizes the value matrix dimensions.",
+          "It reduces the sequence length to O(1)."
+        ],
+        "answer_index": 1,
+        "explanation": "Scaling by 1/sqrt(d_k) prevents dot products from pushing softmax into tiny-gradient regions when d_k is large.",
+        "source_ref": "sec-2"
+      },
+      {
+        "question": "Which of the following components are used as inputs to compute Scaled Dot-Product Attention?",
+        "options": [
+          "Query, Key, and Value matrices",
+          "Recurrent hidden states only",
+          "Softmax weights and token counts",
+          "Convolutional kernels"
+        ],
+        "answer_index": 0,
+        "explanation": "The text states: 'Given query, key, and value matrices, Scaled Dot-Product Attention computes...'",
+        "source_ref": "sec-1"
+      }
+    ]
+  }
+}
