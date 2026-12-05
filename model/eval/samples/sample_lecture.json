@@ -1,0 +1,37 @@
+{
+  "document": {
+    "id": "eval_os_01",
+    "title": "Operating Systems: Process Scheduling & Turnaround Time",
+    "source_lang": "en",
+    "mime_type": "text/markdown",
+    "sections": [
+      {
+        "id": "sec-1",
+        "level": 1,
+        "heading": "1. Process Control Block and Context Switch",
+        "content_md": "Each **Process** is represented in the operating system by a **Process Control Block** [1]. During a **Context Switch**, the kernel saves CPU registers into the current PCB and restores state from the next PCB.\n\n![pcb](/api/documents/eval_os_01/assets/pcb_layout.png)"
+      },
+      {
+        "id": "sec-2",
+        "level": 1,
+        "heading": "2. Scheduling Metrics & Code",
+        "content_md": "Average turnaround time is defined as $T_{turnaround} = T_{completion} - T_{arrival}$, and across $n$ processes:\n\n$$\\bar{T} = \\frac{1}{n}\\sum_{i=1}^{n} (C_i - A_i)$$\n\n| Metric | Formula | Goal |\n|---|---|---|\n| Turnaround Time | $C_i - A_i$ | Minimize |\n| Waiting Time | $T_i - B_i$ | Minimize |\n\n```c\nvoid schedule_next(pcb_t *prev, pcb_t *next) {\n    save_context(prev);\n    restore_context(next);\n}\n```"
+      }
+    ],
+    "meta": {
+      "filename": "os_scheduling.md",
+      "uploaded_at": "2026-12-05T00:00:00Z",
+      "ocr_used": false,
+      "page_count": 2
+    }
+  },
+  "expected_terms": {
+    "Process": "进程",
+    "Process Control Block": "进程控制块",
+    "Context Switch": "上下文切换"
+  },
+  "reference_zh_snippets": [
+    "每个**进程（Process）**在操作系统中均由**进程控制块（Process Control Block）**表示",
+    "上下文切换"
+  ]
+}

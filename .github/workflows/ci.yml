@@ -1,0 +1,68 @@
+name: CI & Quality Gate
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      run_live_eval:
+        description: "Run live Gemini 4 Carbon model evaluation"
+        required: false
+        default: "true"
+        type: string
+
+jobs:
+  backend-and-contract-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system OCR (Tesseract Apache-2.0)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - name: Install Python dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Run unit & integration tests (offline stub mode)
+        env:
+          USE_STUB_MODEL: "1"
+        run: |
+          pytest -q
+          python -m model.eval --offline
+
+  frontend-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install
+      - run: npm run lint
+      - run: npm run build
+
+  live-model-eval:
+    # Only runs on manual workflow_dispatch OR on PRs when GOOGLE_API_KEY secret is configured
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && env.HAS_API_KEY == 'true')
+    env:
+      HAS_API_KEY: ${{ secrets.GOOGLE_API_KEY != '' }}
+    runs-on: ubuntu-latest
+    needs: [backend-and-contract-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - name: Run live Gemini 4 Carbon evaluation gate
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GEMINI_MODEL: gemini-4-carbon
+        run: python -m model.eval
