@@ -184,10 +184,10 @@ export function App() {
 
     try {
       const up = await uploadDocumentWithProgress(file, (pct) => setUploadProgress(pct));
-      const helperLang = uiLocale === "en" ? selectedLangs[0] || "en" : uiLocale;
+      const helperLang = uiLocale;
       await Promise.all([
         triggerTranslate(up.id, selectedLangs),
-        triggerSummarize(up.id),
+        triggerSummarize(up.id, helperLang),
         triggerAnalyze(up.id, helperLang),
       ]);
       const fresh = await getDocumentDetail(up.id);
@@ -206,11 +206,11 @@ export function App() {
     setErrorMsg(null);
     try {
       const id = detail.document.id;
-      const helperLang = uiLocale === "en" ? selectedLangs[0] || "en" : uiLocale;
+      const helperLang = uiLocale;
       if (task === "translation") {
         await triggerTranslate(id, selectedLangs, force);
       } else if (task === "summary") {
-        await triggerSummarize(id, force);
+        await triggerSummarize(id, helperLang, force);
       } else {
         await triggerAnalyze(id, helperLang, force);
       }
@@ -420,7 +420,7 @@ export function App() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.docx,.md,.markdown,.txt"
+              accept=".pdf,.docx,.pptx,.md,.markdown,.txt"
               className="sr-only-input"
               tabIndex={-1}
               onChange={(e) => {

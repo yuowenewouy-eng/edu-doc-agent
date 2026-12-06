@@ -59,7 +59,7 @@ def stub_translate(
     return Translation(target_langs=target_langs, items=items)
 
 
-def stub_summarize(doc: Document) -> Summary:
+def stub_summarize(doc: Document, helper_lang: str = "zh") -> Summary:
     return Summary(
         executive_summary=f"本文档《{doc.title}》共含 {len(doc.sections)} 个核心小节，系统梳理了关键概念与推导。",
         key_points=[

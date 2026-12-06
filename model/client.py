@@ -226,6 +226,13 @@ def _is_free_tier_zero_quota_error(exc: Exception) -> bool:
     )
 
 
+def _is_transient_rate_limit_error(exc: Exception) -> bool:
+    if _is_free_tier_zero_quota_error(exc):
+        return False
+    msg = str(exc).lower()
+    return "429" in msg or "resource_exhausted" in msg or "too_many_requests" in msg
+
+
 def _call_structured(
     *,
     system_instruction: str,
@@ -300,7 +307,7 @@ def _call_structured(
                         _ACTIVE_RUNTIME_MODEL = next_model
                         kwargs["model"] = model_id
                         continue
-                    if _is_transient_overload_error(api_exc):
+                    if _is_transient_overload_error(api_exc) or _is_transient_rate_limit_error(api_exc):
                         if overload_try < 2:
                             time.sleep(2.0 * (overload_try + 1))
                             continue
@@ -337,6 +344,49 @@ def _call_structured(
 def _normalize_lang_base(lang_code: str) -> str:
     cleaned = lang_code.strip().lower().replace("_", "-")
     return cleaned.split("-", 1)[0]
+
+
+_HELPER_LANG_NAMES = {
+    "zh": "Simplified Chinese (简体中文)",
+    "ms": "Bahasa Melayu (Malay)",
+    "en": "English",
+    "ja": "Japanese (日本語)",
+    "ko": "Korean (한국어)",
+    "es": "Spanish (Español)",
+    "fr": "French (Français)",
+    "de": "German (Deutsch)",
+    "ar": "Arabic (العربية)",
+}
+_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
+
+
+def _describe_helper_lang(code: str) -> str:
+    base = _normalize_lang_base(code)
+    return _HELPER_LANG_NAMES.get(base, f"ISO language '{code}'")
+
+
+def _assert_text_matches_helper_lang(text: str, helper_lang: str, field_name: str) -> None:
+    base = _normalize_lang_base(helper_lang)
+    cleaned = text.strip()
+    if not cleaned:
+        return
+    if base == "zh" and len(_HAN_RE.findall(cleaned)) < 2:
+        raise ValueError(
+            f"Field '{field_name}' must be written in Simplified Chinese (helper_lang='zh'), "
+            f"but contained almost no Chinese characters: {cleaned[:80]!r}"
+        )
+    if base == "ja" and len(_KANA_RE.findall(cleaned)) < 2:
+        raise ValueError(
+            f"Field '{field_name}' must be written in Japanese (helper_lang='ja'), "
+            f"but contained no Japanese Kana: {cleaned[:80]!r}"
+        )
+    if base == "ko" and len(_HANGUL_RE.findall(cleaned)) < 2:
+        raise ValueError(
+            f"Field '{field_name}' must be written in Korean (helper_lang='ko'), "
+            f"but contained no Korean Hangul: {cleaned[:80]!r}"
+        )
 
 
 def _validate_non_empty_doc(doc: Document) -> None:
@@ -496,15 +546,20 @@ def translate(
 
 def summarize(
     doc: Document,
+    helper_lang: str = "zh",
     *,
     _client=None,
     _map_reduce_threshold_tokens: int = SUMMARY_MAP_REDUCE_TOKENS,
+    _enforce_lang_script: Optional[bool] = None,
 ) -> Summary:
     """Produce faithful executive summary (<=300 chars), 3–8 key points, and aligned section summaries."""
     _validate_non_empty_doc(doc)
     raw_template = _load_prompt("summarize.md")
     expected_ids = [s.id for s in doc.sections]
     expected_id_set = set(expected_ids)
+    effective_helper_lang = helper_lang.strip() or "zh"
+    helper_lang_desc = _describe_helper_lang(effective_helper_lang)
+    enforce_script = (_client is None) if _enforce_lang_script is None else _enforce_lang_script
 
     total_tokens = sum(estimate_tokens(f"{s.heading}\n{s.content_md}") for s in doc.sections)
 
@@ -518,16 +573,36 @@ def summarize(
         missing = [sid for sid in expected_ids if sid not in got_ids]
         if missing:
             raise ValueError(f"section_summaries missed section IDs: {missing}")
+        if enforce_script:
+            _assert_text_matches_helper_lang(res.executive_summary, effective_helper_lang, "executive_summary")
+            _assert_text_matches_helper_lang(" ".join(res.key_points), effective_helper_lang, "key_points")
+            _assert_text_matches_helper_lang(
+                " ".join(s.summary for s in res.section_summaries),
+                effective_helper_lang,
+                "section_summaries",
+            )
+
+    lang_override_rule = (
+        f"\n\n## ACTIVE LANGUAGE OVERRIDE\n"
+        f"You MUST write `executive_summary`, `key_points`, and `section_summaries[].summary` "
+        f"strictly in {helper_lang_desc} (helper_lang='{effective_helper_lang}'), "
+        f"NOT in '{doc.source_lang}' when helper_lang != source_lang."
+    )
 
     if total_tokens <= _map_reduce_threshold_tokens or len(doc.sections) <= 1:
         payload = {
+            "output_language_requirement": (
+                f"Write executive_summary, key_points, and section_summaries[].summary "
+                f"strictly in {helper_lang_desc} (helper_lang='{effective_helper_lang}')."
+            ),
             "title": doc.title,
             "source_lang": doc.source_lang,
+            "helper_lang": effective_helper_lang,
             "sections": [s.model_dump() for s in doc.sections],
         }
         sys_prompt, user_json = _render_prompt_input(raw_template, payload)
         res = _call_structured(
-            system_instruction=sys_prompt,
+            system_instruction=sys_prompt + lang_override_rule,
             user_input=user_json,
             schema_cls=Summary,
             thinking_level="low",
@@ -545,8 +620,13 @@ def summarize(
     for batch in batches:
         batch_ids = [s.id for s in batch]
         map_payload = {
+            "output_language_requirement": (
+                f"Write all section_summaries[].summary strictly in {helper_lang_desc} "
+                f"(helper_lang='{effective_helper_lang}')."
+            ),
             "title": doc.title,
             "source_lang": doc.source_lang,
+            "helper_lang": effective_helper_lang,
             "mode": "map_section_summaries",
             "sections": [s.model_dump() for s in batch],
         }
@@ -557,9 +637,15 @@ def summarize(
             miss = [sid for sid in req_ids if sid not in got]
             if miss:
                 raise ValueError(f"Partial section summaries missed IDs: {miss}")
+            if enforce_script:
+                _assert_text_matches_helper_lang(
+                    " ".join(s.summary for s in p.section_summaries),
+                    effective_helper_lang,
+                    "section_summaries",
+                )
 
         part = _call_structured(
-            system_instruction=sys_prompt,
+            system_instruction=sys_prompt + lang_override_rule,
             user_input=user_json,
             schema_cls=_PartialSectionSummariesPayload,
             thinking_level="low",
@@ -574,13 +660,18 @@ def summarize(
         for sid in expected_ids
     ]
     reduce_payload = {
+        "output_language_requirement": (
+            f"Write executive_summary, key_points, and section_summaries[].summary "
+            f"strictly in {helper_lang_desc} (helper_lang='{effective_helper_lang}')."
+        ),
         "title": doc.title,
         "source_lang": doc.source_lang,
+        "helper_lang": effective_helper_lang,
         "sections": reduce_sections,
     }
     sys_prompt, user_json = _render_prompt_input(raw_template, reduce_payload)
     reduced = _call_structured(
-        system_instruction=sys_prompt,
+        system_instruction=sys_prompt + lang_override_rule,
         user_input=user_json,
         schema_cls=Summary,
         thinking_level="low",
@@ -596,10 +687,14 @@ def analyze(
     helper_lang: str = "zh",
     *,
     _client=None,
+    _enforce_lang_script: Optional[bool] = None,
 ) -> Analysis:
     """Produce pedagogical structure, bilingual key terms, difficult points, outline, and 3–5 traceable quiz items."""
     _validate_non_empty_doc(doc)
     raw_template = _load_prompt("analyze.md")
+    effective_helper_lang = helper_lang.strip() or "zh"
+    helper_lang_desc = _describe_helper_lang(effective_helper_lang)
+    enforce_script = (_client is None) if _enforce_lang_script is None else _enforce_lang_script
 
     valid_ids = {s.id for s in doc.sections}
     heading_to_id = {s.heading.strip().lower(): s.id for s in doc.sections}
@@ -658,6 +753,40 @@ def analyze(
                 )
             q.source_ref = norm_ref
 
+        if enforce_script:
+            _assert_text_matches_helper_lang(
+                " ".join(st.purpose for st in res.structure),
+                effective_helper_lang,
+                "structure.purpose",
+            )
+            if res.key_terms:
+                _assert_text_matches_helper_lang(
+                    " ".join(kt.definition for kt in res.key_terms),
+                    effective_helper_lang,
+                    "key_terms.definition",
+                )
+            if res.difficult_points:
+                _assert_text_matches_helper_lang(
+                    " ".join(dp.reason for dp in res.difficult_points),
+                    effective_helper_lang,
+                    "difficult_points.reason",
+                )
+            _assert_text_matches_helper_lang(
+                " ".join(res.outline.objectives),
+                effective_helper_lang,
+                "outline.objectives",
+            )
+            _assert_text_matches_helper_lang(
+                " ".join(q.question for q in res.quiz),
+                effective_helper_lang,
+                "quiz.question",
+            )
+            _assert_text_matches_helper_lang(
+                " ".join(q.explanation for q in res.quiz),
+                effective_helper_lang,
+                "quiz.explanation",
+            )
+
     # If document is extremely huge (>40k tokens), pass condensed yet complete section excerpts preserving headings & IDs
     total_tokens = sum(estimate_tokens(s.content_md) for s in doc.sections)
     if total_tokens > 40_000:
@@ -675,21 +804,32 @@ def analyze(
         sections_payload = [s.model_dump() for s in doc.sections]
 
     payload = {
+        "output_language_requirement": (
+            f"Write all purpose, definition, context, difficult_points, suggested_study_order, "
+            f"outline, and quiz question/options/explanation fields strictly in {helper_lang_desc} "
+            f"(helper_lang='{effective_helper_lang}')."
+        ),
         "title": doc.title,
         "source_lang": doc.source_lang,
-        "helper_lang": helper_lang.strip() or "zh",
+        "helper_lang": effective_helper_lang,
         "valid_section_ids": [s.id for s in doc.sections],
         "sections": sections_payload,
     }
     sys_prompt, user_json = _render_prompt_input(raw_template, payload)
+    lang_override_rule = (
+        f"\n\n## ACTIVE LANGUAGE OVERRIDE\n"
+        f"You MUST write all explanatory fields, difficult points, outline items, key-term definitions, "
+        f"and quiz questions/options/explanations strictly in {helper_lang_desc} "
+        f"(helper_lang='{effective_helper_lang}'), retaining key original technical terms in parentheses."
+    )
 
     res = _call_structured(
-        system_instruction=sys_prompt,
+        system_instruction=sys_prompt + lang_override_rule,
         user_input=user_json,
         schema_cls=Analysis,
         thinking_level="low",
         validator_fn=_validate_analysis,
         client=_client,
     )
-    res.helper_lang = helper_lang.strip() or "zh"
+    res.helper_lang = effective_helper_lang
     return res

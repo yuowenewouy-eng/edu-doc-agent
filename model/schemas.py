@@ -146,6 +146,7 @@ class TranslateRequest(BaseModel):
 
 
 class SummarizeRequest(BaseModel):
+    helper_lang: str = "zh"
     force: bool = False
 
 

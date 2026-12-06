@@ -176,8 +176,8 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     dropzoneUploading: (pct) => `正在穿越视界解析卷帙... ${pct}%`,
     dropzoneIdle: "将讲义 / 课件投递至视界星门，或点击开启本地卷宗",
     dropzoneSub:
-      "PDF（含扫描件自动 OCR） · Word (.docx) · Markdown (.md) · 纯文本 (.txt) ｜ 单卷上限 ≤ 50 MB",
-    dropzoneAria: "拖拽或点击上传教学文档（支持 PDF、Word .docx、Markdown、TXT，单文件不超过 50MB）",
+      "PDF（含扫描件自动 OCR） · Word (.docx) · PPT (.pptx) · Markdown (.md) · 纯文本 (.txt) ｜ 单卷上限 ≤ 50 MB",
+    dropzoneAria: "拖拽或点击上传教学文档（支持 PDF、Word .docx、PowerPoint .pptx、Markdown、TXT，单文件不超过 50MB）",
 
     targetLangLabel: "转译目标语种（多选，支持任意 ISO 639-1 代码）：",
     incrementalTranslateBtn: "✦ 对已选语种执行增量转译",
@@ -315,8 +315,8 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     dropzoneUploading: (pct) => `Traversing the event horizon & parsing document... ${pct}%`,
     dropzoneIdle: "Drop your lecture slides / notes into the portal, or click to browse",
     dropzoneSub:
-      "PDF (with auto scanned-page OCR) · Word (.docx) · Markdown (.md) · Text (.txt) ｜ Max ≤ 50 MB",
-    dropzoneAria: "Drag and drop or click to upload academic document (PDF, Word, Markdown, TXT up to 50MB)",
+      "PDF (with auto scanned-page OCR) · Word (.docx) · PowerPoint (.pptx) · Markdown (.md) · Text (.txt) ｜ Max ≤ 50 MB",
+    dropzoneAria: "Drag and drop or click to upload academic document (PDF, Word, PowerPoint, Markdown, TXT up to 50MB)",
 
     targetLangLabel: "Target Translation Languages (Multi-select, any ISO 639-1 code):",
     incrementalTranslateBtn: "✦ Translate Newly Selected Languages",
@@ -455,8 +455,8 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     dropzoneUploading: (pct) => `Memuat naik & menghurai dokumen... ${pct}%`,
     dropzoneIdle: "Seret fail kuliah ke gerbang ini, atau klik untuk memilih fail",
     dropzoneSub:
-      "PDF (termasuk OCR imbasan automatik) · Word (.docx) · Markdown (.md) · Teks (.txt) ｜ Had ≤ 50 MB",
-    dropzoneAria: "Seret atau klik untuk memuat naik dokumen pengajaran (sehingga 50MB)",
+      "PDF (termasuk OCR imbasan automatik) · Word (.docx) · PowerPoint (.pptx) · Markdown (.md) · Teks (.txt) ｜ Had ≤ 50 MB",
+    dropzoneAria: "Seret atau klik untuk memuat naik dokumen pengajaran (PDF, Word, PowerPoint, Markdown, TXT sehingga 50MB)",
 
     targetLangLabel: "Bahasa Sasaran Terjemahan (Pilihan berganda, kod ISO 639-1):",
     incrementalTranslateBtn: "✦ Terjemah Bahasa Tambahan",
@@ -591,8 +591,8 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     dropzoneUploading: (pct) => `ドキュメントをアップロード・解析中... ${pct}%`,
     dropzoneIdle: "講義資料をここにドラッグ＆ドロップ、またはクリックして選択",
     dropzoneSub:
-      "PDF（スキャンOCR自動対応） · Word (.docx) · Markdown (.md) · テキスト (.txt) ｜ 上限 ≤ 50 MB",
-    dropzoneAria: "講義ドキュメントをアップロード（PDF、Word、Markdown、TXT、最大50MB）",
+      "PDF（スキャンOCR自動対応） · Word (.docx) · PowerPoint (.pptx) · Markdown (.md) · テキスト (.txt) ｜ 上限 ≤ 50 MB",
+    dropzoneAria: "講義ドキュメントをアップロード（PDF、Word、PowerPoint、Markdown、TXT、最大50MB）",
 
     targetLangLabel: "翻訳ターゲット言語（複数選択可・任意の ISO 639-1 コード）：",
     incrementalTranslateBtn: "✦ 選択言語を追加翻訳",
@@ -726,8 +726,8 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     dropzoneUploading: (pct) => `문서 업로드 및 구조 분석 중... ${pct}%`,
     dropzoneIdle: "강의 자료를 이곳에 끌어다 놓거나 클릭하여 파일 선택",
     dropzoneSub:
-      "PDF (스캔본 자동 OCR 지원) · Word (.docx) · Markdown (.md) · 텍스트 (.txt) ｜ 최대 ≤ 50 MB",
-    dropzoneAria: "강의 문서 드래그 앤 드롭 또는 클릭하여 업로드 (최대 50MB)",
+      "PDF (스캔본 자동 OCR 지원) · Word (.docx) · PowerPoint (.pptx) · Markdown (.md) · 텍스트 (.txt) ｜ 최대 ≤ 50 MB",
+    dropzoneAria: "강의 문서 드래그 앤 드롭 또는 클릭하여 업로드 (PDF, Word, PowerPoint, Markdown, TXT 최대 50MB)",
 
     targetLangLabel: "번역 대상 언어 (다중 선택, 모든 ISO 639-1 코드 지원):",
     incrementalTranslateBtn: "✦ 선택 언어 추가 번역",

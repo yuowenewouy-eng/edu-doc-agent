@@ -36,11 +36,13 @@ export function uploadDocumentWithProgress(
     );
   }
 
-  const allowedExt = [".pdf", ".docx", ".md", ".markdown", ".txt"];
+  const allowedExt = [".pdf", ".docx", ".pptx", ".md", ".markdown", ".txt"];
   const lower = file.name.toLowerCase();
   if (!allowedExt.some((ext) => lower.endsWith(ext))) {
     return Promise.reject(
-      new Error(`不支持的文件格式（${file.name}）。支持 PDF、Word (.docx)、Markdown (.md)、纯文本 (.txt)。`),
+      new Error(
+        `不支持的文件格式（${file.name}）。支持 PDF、Word (.docx)、PowerPoint (.pptx)、Markdown (.md)、纯文本 (.txt)。`,
+      ),
     );
   }
 
@@ -110,14 +112,18 @@ export async function triggerTranslate(
   return parseJsonOrError<TriggerTaskResponse>(res);
 }
 
-export async function triggerSummarize(docId: string, force = false): Promise<TriggerTaskResponse> {
+export async function triggerSummarize(
+  docId: string,
+  helperLang = "zh",
+  force = false,
+): Promise<TriggerTaskResponse> {
   if (USE_MOCK) {
     return { id: docId, task: "summary", status: "done" };
   }
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(docId)}/summarize`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ force }),
+    body: JSON.stringify({ helper_lang: helperLang, force }),
   });
   return parseJsonOrError<TriggerTaskResponse>(res);
 }

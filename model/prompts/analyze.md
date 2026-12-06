@@ -20,30 +20,30 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 {
   "helper_lang": "zh",
   "structure": [
-    { "id": "sec-1", "heading": "Heading", "level": 1, "purpose": "Pedagogical role of this section" }
+    { "id": "sec-1", "heading": "Heading", "level": 1, "purpose": "Pedagogical role of this section (written strictly in helper_lang)" }
   ],
   "key_terms": [
-    { "term": "Original Term", "translation": "Helper-lang translation", "definition": "Rigorous definition", "context": "Where/how used in lecture" }
+    { "term": "Original Term", "translation": "Helper-lang translation", "definition": "Rigorous definition (written strictly in helper_lang)", "context": "Where/how used in lecture (written strictly in helper_lang)" }
   ],
   "difficult_points": [
-    { "point": "Concept students struggle with", "reason": "Why it causes confusion", "prerequisite": "Required prior knowledge" }
+    { "point": "Concept students struggle with (written strictly in helper_lang)", "reason": "Why it causes confusion (written strictly in helper_lang)", "prerequisite": "Required prior knowledge (written strictly in helper_lang)" }
   ],
   "suggested_study_order": [
-    "Step 1 ...",
-    "Step 2 ..."
+    "Step 1 (written strictly in helper_lang) ...",
+    "Step 2 (written strictly in helper_lang) ..."
   ],
   "outline": {
-    "objectives": ["Learning objective 1", "Learning objective 2"],
+    "objectives": ["Learning objective 1 (written strictly in helper_lang)", "Learning objective 2 (written strictly in helper_lang)"],
     "sections": [
-      { "id": "sec-1", "title": "Section Title", "points": ["Core point A", "Core point B"] }
+      { "id": "sec-1", "title": "Section Title", "points": ["Core point A (written strictly in helper_lang)", "Core point B (written strictly in helper_lang)"] }
     ]
   },
   "quiz": [
     {
-      "question": "Clear technical question",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "question": "Clear technical question (written strictly in helper_lang)",
+      "options": ["Option A (in helper_lang)", "Option B (in helper_lang)", "Option C (in helper_lang)", "Option D (in helper_lang)"],
       "answer_index": 1,
-      "explanation": "Why Option B is right and distractors are wrong",
+      "explanation": "Why Option B is right and distractors are wrong (written strictly in helper_lang)",
       "source_ref": "sec-1"
     }
   ]
@@ -55,6 +55,7 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 2. **Strict Traceability (`source_ref` & `id`)**: Every `quiz[].source_ref`, `structure[].id`, and `outline.sections[].id` MUST strictly match an entry in `valid_section_ids` (e.g. `"sec-1"`). NEVER invent IDs.
 3. **Complete `outline`**: `outline` MUST include measurable learning `objectives` and per-section `points`.
 4. **No Hallucination**: Ground all definitions, prerequisites, and quiz answers strictly in the lecture content.
+5. **Strict Output Language (`helper_lang`)**: Write **all explanatory and pedagogical output prose** — including `structure[].purpose`, `key_terms[].translation`, `key_terms[].definition`, `key_terms[].context`, `difficult_points[].point`, `difficult_points[].reason`, `difficult_points[].prerequisite`, `suggested_study_order[]`, `outline.objectives[]`, `outline.sections[].points[]`, and `quiz[].question`, `quiz[].options[]`, `quiz[].explanation` — **strictly in the language specified by `helper_lang`** (e.g., Simplified Chinese for `"zh"`, Bahasa Melayu for `"ms"`, English for `"en"`, Japanese for `"ja"`, Korean for `"ko"`). Keep `key_terms[].term` in the original source language, and retain key source technical terms/symbols in parentheses (e.g. `单射（Injection）`) so learners map native understanding directly to course vocabulary.
 
 ## Few-Shot Examples
 
@@ -106,11 +107,11 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
   },
   "quiz": [
     {
-      "question": "To prove a function f: A -> B is an injection, which logical implication must be shown for all x1, x2 in A?",
+      "question": "证明函数 f: A -> B 为单射（Injection）时，必须对所有 x1, x2 ∈ A 验证哪一个逻辑蕴含式？",
       "options": [
-        "x1 = x2 implies f(x1) = f(x2)",
-        "f(x1) = f(x2) implies x1 = x2",
-        "For every y in B there exists x in A with f(x) = y",
+        "若 x1 = x2，则 f(x1) = f(x2)",
+        "若 f(x1) = f(x2)，则 x1 = x2",
+        "对任意 y ∈ B 都存在 x ∈ A 使得 f(x) = y",
         "|A| > |B|"
       ],
       "answer_index": 1,
@@ -118,24 +119,24 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
       "source_ref": "sec-1"
     },
     {
-      "question": "When is a function f: A -> B surjective?",
+      "question": "函数 f: A -> B 在什么条件下才称为满射（Surjection）？",
       "options": [
-        "When at least one element of B has a preimage",
-        "When every element y in the codomain B has at least one x in A such that f(x) = y",
-        "When no two elements of A map to the same element of B",
-        "Only when A and B are finite sets"
+        "B 中至少有一个元素存在原像",
+        "陪域 B 中的每一个元素 y 都至少存在一个 x ∈ A 使得 f(x) = y",
+        "A 中任意两个不同元素都不会映射到 B 的同一个元素",
+        "仅当 A 和 B 均为有限集合时"
       ],
       "answer_index": 1,
       "explanation": "满射要求陪域 B 中的每一个元素 y 都至少存在一个原像 x∈A。",
       "source_ref": "sec-1"
     },
     {
-      "question": "What is the necessary and sufficient condition for f: A -> B to have a two-sided inverse f^-1: B -> A?",
+      "question": "函数 f: A -> B 存在双侧逆函数 f^-1: B -> A 的充要条件是什么？",
       "options": [
-        "f is injective only",
-        "f is surjective only",
-        "f is a bijection (both injective and surjective)",
-        "A is a subset of B"
+        "f 仅满足单射（Injection）",
+        "f 仅满足满射（Surjection）",
+        "f 为双射（Bijection，即同时满足单射与满射）",
+        "A 是 B 的真子集"
       ],
       "answer_index": 2,
       "explanation": "只有当 f 同时为单射（保证逆映射唯一）和满射（保证 B 上处处有定义）即双射时，才存在双侧逆函数。",
@@ -184,27 +185,27 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
   },
   "quiz": [
     {
-      "question": "What does `a == b` evaluate when `a` and `b` are `String` variables in Java?",
+      "question": "在 Java 中当 `a` 和 `b` 均为 `String` 引用变量时，`a == b` 判断的是什么？",
       "options": [
-        "Whether they have identical character sequences",
-        "Whether both variables reference the exact same object in memory",
-        "Their lexicographical order",
-        "Whether both strings are non-empty"
+        "两个字符串的内容字符序列是否完全相同",
+        "两个变量是否指向堆内存中的同一个对象地址",
+        "两个字符串的字典序大小关系",
+        "两个字符串是否均非空"
       ],
       "answer_index": 1,
       "explanation": "对引用类型使用 `==` 仅判断两个变量是否指向同一内存地址。",
       "source_ref": "sec-1"
     },
     {
-      "question": "Which expression properly checks logical content equality between two non-null `String` objects `s1` and `s2`?",
+      "question": "若要比较两个非空 `String` 对象 `s1` 和 `s2` 的逻辑内容是否相等，应使用哪个表达式？",
       "options": ["s1 == s2", "s1.equals(s2)", "s1 = s2", "s1.hashCode() != 0"],
       "answer_index": 1,
       "explanation": "`s1.equals(s2)` 逐字符检查两个字符串的内容相等性。",
       "source_ref": "sec-1"
     },
     {
-      "question": "For two `int` variables `x = 5` and `y = 5`, what does `x == y` compare?",
-      "options": ["Heap object headers", "Their primitive numeric values directly", "Class loaders", "String representations"],
+      "question": "对于两个 `int` 基本类型变量 `x = 5` 与 `y = 5`，`x == y` 直接比较的是什么？",
+      "options": ["堆对象头信息", "它们各自存储的原始整数数值", "类加载器实例", "字符串字面量"],
       "answer_index": 1,
       "explanation": "`int` 是原始类型，`==` 直接比较其存储的整数值。",
       "source_ref": "sec-1"

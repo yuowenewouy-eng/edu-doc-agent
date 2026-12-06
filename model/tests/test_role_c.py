@@ -357,6 +357,29 @@ class TestRoleCSummarizeAndAnalyzeBoundaries(unittest.TestCase):
         with self.assertRaises(ModelLayerError):
             analyze(doc, _client=client_six)
 
+    def test_helper_lang_script_guard_rejects_english_and_auto_retries_to_chinese(self):
+        doc = make_doc()
+        english_payload = {
+            "executive_summary": "This lecture introduces attention scaling and layer complexity.",
+            "key_points": ["Attention computes weighted sums", "Quadratic cost in sequence length", "Normalization stabilizes training"],
+            "section_summaries": [
+                {"id": "sec-1", "heading": "1. Attention Formula", "summary": "Defines scaled dot-product attention."},
+                {"id": "sec-2", "heading": "1.1 Complexity", "summary": "Analyzes O(n^2 d) per-layer complexity."},
+            ],
+        }
+        chinese_payload = {
+            "executive_summary": "本讲系统阐述自注意力机制的计算公式及其时间复杂度特征。",
+            "key_points": ["要点一：缩放点积注意力计算过程", "要点二：序列长度平方级计算复杂度", "要点三：形式化公式需原样保留"],
+            "section_summaries": [
+                {"id": "sec-1", "heading": "1. Attention Formula", "summary": "给出缩放点积注意力核心数学定义。"},
+                {"id": "sec-2", "heading": "1.1 Complexity", "summary": "推导每层平方级计算复杂度。"},
+            ],
+        }
+        client = ScriptedClient([json.dumps(english_payload), json.dumps(chinese_payload, ensure_ascii=False)])
+        res = summarize(doc, helper_lang="zh", _client=client, _enforce_lang_script=True)
+        self.assertEqual(len(client.calls), 2)
+        self.assertIn("本讲系统阐述", res.executive_summary)
+
 
 class TestApiKeyIsolation(unittest.TestCase):
     def test_google_api_key_required_and_not_shadowed_by_gemini_api_key(self):

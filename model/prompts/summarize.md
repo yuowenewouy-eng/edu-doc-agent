@@ -9,6 +9,7 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 {
   "title": "Lecture Title",
   "source_lang": "en",
+  "helper_lang": "zh",
   "sections": [{ "id": "sec-1", "level": 1, "heading": "...", "content_md": "..." }]
 }
 ```
@@ -17,17 +18,17 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 ## Output Schema (Strict JSON Only)
 ```json
 {
-  "executive_summary": "Faithful overview strictly <= 300 characters/words",
+  "executive_summary": "Faithful overview written strictly in helper_lang, <= 300 characters/words",
   "key_points": [
-    "Key point 1",
-    "Key point 2",
-    "Key point 3"
+    "Key point 1 (written strictly in helper_lang)",
+    "Key point 2 (written strictly in helper_lang)",
+    "Key point 3 (written strictly in helper_lang)"
   ],
   "section_summaries": [
     {
       "id": "sec-1",
       "heading": "Section heading",
-      "summary": "Concise, faithful summary of sec-1"
+      "summary": "Concise, faithful summary of sec-1 (written strictly in helper_lang)"
     }
   ]
 }
@@ -38,6 +39,7 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 2. **Bullet Count**: `key_points` MUST contain between **3 and 8** distinct takeaways.
 3. **Section ID Alignment**: `section_summaries` MUST cover every input section and preserve its exact `id` (`"sec-1"`, `"sec-2"`, ...).
 4. **Zero Hallucination**: Never introduce external facts, unstated complexity bounds, or invented experimental metrics.
+5. **Output Language (`helper_lang`)**: Write `executive_summary`, every item in `key_points`, and every `section_summaries[].summary` **strictly in the language specified by `helper_lang`** (e.g., Simplified Chinese for `"zh"`, Bahasa Melayu for `"ms"`, English for `"en"`, Japanese for `"ja"`, Korean for `"ko"`), even when `source_lang` is different. Preserve key original English technical terms or math formulas in parentheses where helpful (e.g., `抽象层（Abstraction）`), while keeping `executive_summary` strictly `<= 260` characters (`<= 300` hard gate).
 
 ## Few-Shot Examples
 
@@ -47,6 +49,7 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 {
   "title": "Dijkstra's Shortest Path",
   "source_lang": "en",
+  "helper_lang": "zh",
   "sections": [
     { "id": "sec-1", "level": 1, "heading": "Non-Negative Edge Constraint", "content_md": "Dijkstra's algorithm requires all edge weights $w(u,v) \\ge 0$ so that once a vertex is extracted from the min-priority queue, its shortest-path distance $d[u]$ is finalized." },
     { "id": "sec-2", "level": 1, "heading": "Complexity with Binary Heap", "content_md": "Using a binary min-heap, `extract_min` runs $V$ times and edge relaxation updates keys at most $E$ times, yielding $O((V+E)\\log V)$." }
@@ -75,6 +78,7 @@ The user message passes a JSON payload matching `{{INPUT_JSON}}`:
 {
   "title": "Boolean Canonical Forms",
   "source_lang": "en",
+  "helper_lang": "zh",
   "sections": [
     { "id": "sec-1", "level": 1, "heading": "SOP and POS", "content_md": "Sum-of-Products (SOP) combines minterms (rows where output $Z=1$) with OR gates; Product-of-Sums (POS) combines maxterms (rows where output $Z=0$) with AND gates." }
   ]

@@ -71,6 +71,101 @@ def _make_docx_with_headings_and_table() -> bytes:
     return buf.getvalue()
 
 
+def _make_pptx_bytes(*, empty_text: bool = False) -> bytes:
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "ppt/presentation.xml",
+            (
+                '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<p:sldIdLst>'
+                '<p:sldId id="256" r:id="rId1"/>'
+                '<p:sldId id="257" r:id="rId2"/>'
+                "</p:sldIdLst>"
+                "</p:presentation>"
+            ),
+        )
+        zf.writestr(
+            "ppt/_rels/presentation.xml.rels",
+            (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/>'
+                "</Relationships>"
+            ),
+        )
+        if empty_text:
+            blank_slide = (
+                '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                "<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>   </a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld>"
+                "</p:sld>"
+            )
+            zf.writestr("ppt/slides/slide1.xml", blank_slide)
+            zf.writestr("ppt/slides/slide2.xml", blank_slide)
+        else:
+            zf.writestr("ppt/media/image1.png", _make_png_bytes(160, 90))
+            zf.writestr(
+                "ppt/slides/_rels/slide1.xml.rels",
+                (
+                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                    '<Relationship Id="rImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>'
+                    '<Relationship Id="rNote1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/>'
+                    "</Relationships>"
+                ),
+            )
+            zf.writestr(
+                "ppt/slides/slide1.xml",
+                (
+                    '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                    "<p:cSld><p:spTree>"
+                    "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr>"
+                    "<p:txBody><a:p><a:r><a:t>Week 5: Memory &amp; Processes</a:t></a:r></a:p></p:txBody></p:sp>"
+                    "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"body\"/></p:nvPr></p:nvSpPr>"
+                    "<p:txBody>"
+                    "<a:p><a:pPr lvl=\"0\"/><a:r><a:t>Kernel manages virtual memory</a:t></a:r></a:p>"
+                    "<a:p><a:pPr lvl=\"1\"/><a:r><a:t>Page tables isolate processes</a:t></a:r></a:p>"
+                    "</p:txBody></p:sp>"
+                    "<p:pic><p:blipFill><a:blip r:embed=\"rImg1\"/></p:blipFill></p:pic>"
+                    "</p:spTree></p:cSld></p:sld>"
+                ),
+            )
+            zf.writestr(
+                "ppt/notesSlides/notesSlide1.xml",
+                (
+                    '<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                    "<p:cSld><p:spTree>"
+                    "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"body\"/></p:nvPr></p:nvSpPr>"
+                    "<p:txBody><a:p><a:r><a:t>Emphasize page fault handling in tutorial.</a:t></a:r></a:p></p:txBody></p:sp>"
+                    "</p:spTree></p:cSld></p:notes>"
+                ),
+            )
+            zf.writestr(
+                "ppt/slides/slide2.xml",
+                (
+                    '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                    "<p:cSld><p:spTree>"
+                    "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr>"
+                    "<p:txBody><a:p><a:r><a:t>Interrupt Comparison</a:t></a:r></a:p></p:txBody></p:sp>"
+                    "<p:graphicFrame><a:graphic><a:graphicData><a:tbl>"
+                    "<a:tr><a:tc><a:txBody><a:p><a:r><a:t>Mechanism</a:t></a:r></a:p></a:txBody></a:tc>"
+                    "<a:tc><a:txBody><a:p><a:r><a:t>CPU Overhead</a:t></a:r></a:p></a:txBody></a:tc></a:tr>"
+                    "<a:tr><a:tc><a:txBody><a:p><a:r><a:t>Polling</a:t></a:r></a:p></a:txBody></a:tc>"
+                    "<a:tc><a:txBody><a:p><a:r><a:t>High</a:t></a:r></a:p></a:txBody></a:tc></a:tr>"
+                    "</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+                    "</p:spTree></p:cSld></p:sld>"
+                ),
+            )
+    return buf.getvalue()
+
+
 class TestRoleBParsersAndOCR(unittest.TestCase):
     def test_docx_parser_preserves_headings_and_tables(self):
         raw = _make_docx_with_headings_and_table()
@@ -86,6 +181,52 @@ class TestRoleBParsersAndOCR(unittest.TestCase):
             self.assertFalse(doc.meta.ocr_used)
             self.assertIn("| Property | Condition |", doc.sections[0].content_md)
             self.assertIn("Bijection", doc.sections[0].content_md)
+
+    def test_pptx_parser_slides_tables_notes_images_and_boundaries(self):
+        raw = _make_pptx_bytes(empty_text=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            doc = parse_uploaded_file(
+                doc_id="doc_ppt1",
+                filename="week5_slides.pptx",
+                mime_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                raw_bytes=raw,
+                storage_dir=tmp_path,
+            )
+            self.assertEqual(doc.title, "Week 5: Memory & Processes")
+            self.assertEqual(doc.meta.page_count, 2)
+            self.assertEqual(len(doc.sections), 2)
+            self.assertIn("- Kernel manages virtual memory", doc.sections[0].content_md)
+            self.assertIn("  - Page tables isolate processes", doc.sections[0].content_md)
+            self.assertIn("> **Speaker Notes:** Emphasize page fault handling in tutorial.", doc.sections[0].content_md)
+            self.assertIn("/api/documents/doc_ppt1/assets/slide1_img1.png", doc.sections[0].content_md)
+            self.assertIn("| Mechanism | CPU Overhead |", doc.sections[1].content_md)
+            self.assertIn("| Polling | High |", doc.sections[1].content_md)
+            assets = list((tmp_path / "assets" / "doc_ppt1").glob("*"))
+            self.assertEqual(len(assets), 1)
+
+            with self.assertRaises(ParseError) as corrupt_ctx:
+                parse_uploaded_file(
+                    doc_id="doc_ppt_bad",
+                    filename="corrupt.pptx",
+                    mime_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    raw_bytes=b"not a zip archive",
+                    storage_dir=tmp_path,
+                )
+            self.assertEqual(corrupt_ctx.exception.status_code, 422)
+            self.assertEqual(corrupt_ctx.exception.code, "CORRUPT_PPTX")
+
+            blank_raw = _make_pptx_bytes(empty_text=True)
+            with self.assertRaises(ParseError) as blank_ctx:
+                parse_uploaded_file(
+                    doc_id="doc_ppt_empty",
+                    filename="blank.pptx",
+                    mime_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    raw_bytes=blank_raw,
+                    storage_dir=tmp_path,
+                )
+            self.assertEqual(blank_ctx.exception.status_code, 422)
+            self.assertEqual(blank_ctx.exception.code, "EMPTY_DOCUMENT_TEXT")
 
     def test_text_pdf_extracts_heading_and_embedded_asset(self):
         raw = _make_text_pdf_with_heading_and_image()

@@ -231,7 +231,7 @@ def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
         async def _worker():
             try:
                 fn = stub_summarize if _use_stub() else summarize
-                res = await _run_with_timeout_and_retry(fn, record.document)
+                res = await _run_with_timeout_and_retry(fn, record.document, req.helper_lang)
 
                 def _done(b):
                     b.summary.status = "done"
