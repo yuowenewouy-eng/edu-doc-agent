@@ -16,11 +16,23 @@ export const UI_LOCALE_OPTIONS: UiLocaleOption[] = [
   { code: "ko", nativeLabel: "한국어", shortBadge: "한국어" },
 ];
 
+export interface CulturalProverb {
+  quote: string;
+  source: string;
+  reflection: string;
+}
+
 export interface UiMessages {
   pageTitle: string;
   brandCnSubtitle: string;
   epigraph: string;
   autoMatchedHint: string;
+  autoBadgeShort: string;
+  telemetryStripLeft: string;
+  telemetryStripRight: string;
+  proverbCapsuleLabel: string;
+  nextProverbBtn: string;
+  proverbs: CulturalProverb[];
   uiLangLabel: string;
   resumeGalaxyBtn: string;
   pauseGalaxyBtn: string;
@@ -127,6 +139,28 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     brandCnSubtitle: "知海星图",
     epigraph: "寄微尘于银汉，借星辉以穷理。",
     autoMatchedHint: "已自动匹配系统语言",
+    autoBadgeShort: "自动",
+    telemetryStripLeft: "深空巡天 // 赤经 17h 45m 40.04s · 赤纬 −29° 00′ 28.1″",
+    telemetryStripRight: "人马座 A* 银心引力区 · 视界尺度 10²⁶ m",
+    proverbCapsuleLabel: "星海微尘 · 古今治学格言",
+    nextProverbBtn: "↻ 换一句星语",
+    proverbs: [
+      {
+        quote: "寄蜉蝣于天地，渺沧海之一粟。",
+        source: "苏轼《前赤壁赋》",
+        reflection: "天地浩瀚如星海，知自身之渺小，方生敬畏与求索之心。",
+      },
+      {
+        quote: "吾生也有涯，而知也无涯。",
+        source: "《庄子·养生主》",
+        reflection: "学海无垠而生命有限，唯有借星图提纲挈领，方不迷失于群籍。",
+      },
+      {
+        quote: "仰观宇宙之大，俯察品类之盛。",
+        source: "王羲之《兰亭集序》",
+        reflection: "抬头敬仰星汉宏阔，低头细究万卷义理，治学正应如是。",
+      },
+    ],
     uiLangLabel: "界面语言",
     resumeGalaxyBtn: "✦ 唤醒流动银河",
     pauseGalaxyBtn: "✧ 静止深空星幕",
@@ -240,6 +274,32 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     brandCnSubtitle: "知海星图",
     epigraph: "Motes of dust adrift the Milky Way, yet by starlight we fathom the laws of all things.",
     autoMatchedHint: "Auto-matched to browser language",
+    autoBadgeShort: "Auto",
+    telemetryStripLeft: "DEEP FIELD // RA 17h 45m 40.04s · DEC −29° 00′ 28.1″",
+    telemetryStripRight: "SAGITTARIUS A* GALACTIC CORE · HORIZON SCALE 10²⁶ m",
+    proverbCapsuleLabel: "STARLIGHT ADAGE · HUMILITY & DISCOVERY",
+    nextProverbBtn: "↻ Next Adage",
+    proverbs: [
+      {
+        quote: "I have loved the stars too fondly to be fearful of the night.",
+        source: "Sarah Williams — The Old Astronomer",
+        reflection:
+          "Even the densest unfamiliar lecture turns luminous once you learn to read its constellations.",
+      },
+      {
+        quote: "Per aspera ad astra — Through hardships to the stars.",
+        source: "Seneca · Classical Latin Proverb",
+        reflection:
+          "Every rigorous derivation and unfamiliar proof is a stepping stone upward toward clarity.",
+      },
+      {
+        quote:
+          "To myself I seem to have been only like a boy playing on the sea-shore... whilst the great ocean of truth lay all undiscovered before me.",
+        source: "Sir Isaac Newton",
+        reflection:
+          "True mastery begins with awe at how vast the undiscovered ocean of knowledge remains.",
+      },
+    ],
     uiLangLabel: "UI Language",
     resumeGalaxyBtn: "✦ Awaken Flowing Galaxy",
     pauseGalaxyBtn: "✧ Still Deep-Space Sky",
@@ -355,6 +415,31 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     epigraph:
       "Bagaikan zarah di Bima Sakti yang terbentang, dengan cahaya bintang kita menyelami hakikat ilmu.",
     autoMatchedHint: "Dipadankan dengan bahasa pelayar",
+    autoBadgeShort: "Auto",
+    telemetryStripLeft: "BALAI CERAP NUSANTARA // BINTANG PARI (CRUX) · ARAH SELATAN",
+    telemetryStripRight: "ILMU FALAK MARITIM · PELAYARAN BERPANDUKAN BURUJ",
+    proverbCapsuleLabel: "PEPATAH NUSANTARA · CAHAYA BINTANG & ILMU",
+    nextProverbBtn: "↻ Pepatah Lain",
+    proverbs: [
+      {
+        quote: "Ilmu pelita hidup.",
+        source: "Peribahasa Melayu (DBP)",
+        reflection:
+          "Seperti gugusan bintang memandu pelayar di samudera malam, ilmu menerangi perjalanan fikiran yang paling rumit.",
+      },
+      {
+        quote: "Berguru kepalang ajar, bagai bunga kembang tak jadi.",
+        source: "Peribahasa Melayu — Kamus Dewan (DBP)",
+        reflection:
+          "Menuntut ilmu menuntut ketekunan hingga ke akar konsep—jangan terhenti di pertengahan jalan.",
+      },
+      {
+        quote: "Kalau kail panjang sejengkal, jangan lautan hendak diduga.",
+        source: "Peribahasa Melayu — Kamus Istimewa Peribahasa (DBP)",
+        reflection:
+          "Di hadapan lautan pengetahuan yang terbentang luas, semaklah prasyarat asas sebelum menyelami teori mendalam.",
+      },
+    ],
     uiLangLabel: "Bahasa UI",
     resumeGalaxyBtn: "✦ Aktifkan Galaksi",
     pauseGalaxyBtn: "✧ Hentikan Animasi",
@@ -469,6 +554,28 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     brandCnSubtitle: "知海星図",
     epigraph: "銀河に浮かぶ微塵なれど、星明かりを借りて万物の理を窮む。",
     autoMatchedHint: "ブラウザ言語を自動適用",
+    autoBadgeShort: "自動",
+    telemetryStripLeft: "深宇宙観測 // 赤経 17h 45m 40.04s · 赤緯 −29° 00′ 28.1″",
+    telemetryStripRight: "いて座A* 銀河中心領域 · 地平スケール 10²⁶ m",
+    proverbCapsuleLabel: "星辰の箴言 · 知の謙虚と探究",
+    nextProverbBtn: "↻ 別の格言",
+    proverbs: [
+      {
+        quote: "少年老い易く学成り難し、一寸の光陰軽んずべからず。",
+        source: "朱熹『偶成』（日本の座右の銘）",
+        reflection: "星々を巡る宇宙の時間の中で、一瞬の学びを慈しみ、本質を掴み取る。",
+      },
+      {
+        quote: "螢雪の功（蛍の光、窓の雪）。",
+        source: "日本の故事成語・唱歌",
+        reflection: "かすかな星明かりや蛍火の下でも、地道な思索の積み重ねが知の山を拓く。",
+      },
+      {
+        quote: "仰げば尊し、知の大海は果てしなく。",
+        source: "東洋の学問精神",
+        reflection: "未知の広大さを知るほどに謙虚となり、一節一節の定義を大切に読み解く。",
+      },
+    ],
     uiLangLabel: "表示言語",
     resumeGalaxyBtn: "✦ 銀河アニメーション再生",
     pauseGalaxyBtn: "✧ 星空を静止",
@@ -582,6 +689,28 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     brandCnSubtitle: "知海星图",
     epigraph: "은하수에 깃든 미진이나, 별빛을 빌려 만물의 이치를 궁구하노라.",
     autoMatchedHint: "브라우저 언어 자동 감지됨",
+    autoBadgeShort: "자동",
+    telemetryStripLeft: "심우주 관측 // 적경 17h 45m 40.04s · 적위 −29° 00′ 28.1″",
+    telemetryStripRight: "궁수자리 A* 은하핵 · 관측 척도 10²⁶ m",
+    proverbCapsuleLabel: "별빛 잠언 · 학문의 겸손과 탐구",
+    nextProverbBtn: "↻ 다른 격언",
+    proverbs: [
+      {
+        quote: "형설지공 (螢雪之功) — 반딧불과 눈빛 아래 쌓은 배움의 공.",
+        source: "동아시아 학문 고사성어",
+        reflection: "어두운 밤하늘의 희미한 별빛이라도 쉼 없이 읽고 사유하면 마침내 큰 깨달음에 이릅니다.",
+      },
+      {
+        quote: "학여역수행주 (學如逆水行舟) — 배움은 물살을 거슬러 오르는 배와 같다.",
+        source: "전통 학문 잠언",
+        reflection: "별자리를 나침반 삼아 나아가듯, 끊임없이 점검하고 복습할 때 비로소 지식이 단단해집니다.",
+      },
+      {
+        quote: "별을 바라보는 자는 땅의 경계에 머물지 않는다.",
+        source: "성찰의 사유",
+        reflection: "거대한 우주 앞에 선 겸손함이 곧 수식과 원리를 끝까지 파고드는 힘입니다.",
+      },
+    ],
     uiLangLabel: "화면 언어",
     resumeGalaxyBtn: "✦ 은하 애니메이션 켜기",
     pauseGalaxyBtn: "✧ 밤하늘 정지",

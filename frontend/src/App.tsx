@@ -49,6 +49,7 @@ export function App() {
   const [initialLocaleInfo] = useState(() => detectInitialLocale());
   const [uiLocale, setUiLocale] = useState<UiLocale>(initialLocaleInfo.locale);
   const [isAutoLocale, setIsAutoLocale] = useState<boolean>(initialLocaleInfo.autoDetected);
+  const [proverbIdx, setProverbIdx] = useState<number>(0);
 
   const [detail, setDetail] = useState<DocumentDetailResponse | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("translation");
@@ -82,6 +83,7 @@ export function App() {
   });
 
   const t = MESSAGES[uiLocale];
+  const activeProverb = t.proverbs[proverbIdx % t.proverbs.length];
   const docId = detail?.document.id ?? null;
 
   // Sync <html lang="..."> and document.title with active UI locale
@@ -98,6 +100,7 @@ export function App() {
   }, [uiLocale, t.pageTitle]);
 
   function handleUiLocaleChange(val: string) {
+    setProverbIdx(0);
     if (val === "auto") {
       persistUserLocale(null);
       const redetected = detectInitialLocale();
@@ -321,11 +324,11 @@ export function App() {
                 {UI_LOCALE_OPTIONS.map((opt) => (
                   <option key={opt.code} value={opt.code}>
                     {opt.nativeLabel}
-                    {isAutoLocale && opt.code === uiLocale ? " (Auto)" : ""}
                   </option>
                 ))}
                 {!isAutoLocale && <option value="auto">↻ Auto ({initialLocaleInfo.rawBrowserLang})</option>}
               </select>
+              {isAutoLocale && <span className="auto-locale-pill">{t.autoBadgeShort}</span>}
             </div>
 
             <button
@@ -362,9 +365,9 @@ export function App() {
           <CelestialAstrolabe />
 
           <div className="observatory-telemetry-strip" aria-hidden="true">
-            <span>DEEP FIELD // RA 17h 45m 40.04s · DEC −29° 00′ 28.1″</span>
+            <span>{t.telemetryStripLeft}</span>
             <span className="telemetry-dot">✦</span>
-            <span>SAGITTARIUS A* GALACTIC CORE · HORIZON SCALE 10²⁶ m</span>
+            <span>{t.telemetryStripRight}</span>
           </div>
 
           <div className="observatory-hero-center">
@@ -375,6 +378,24 @@ export function App() {
             <p className="hero-subtitle-line">{t.heroSubtitle}</p>
             <p className="hero-desc">{t.heroDesc}</p>
           </div>
+
+          <aside className="proverb-constellation-card" aria-label={t.proverbCapsuleLabel}>
+            <div className="proverb-card-top">
+              <span className="proverb-kicker">✦ {t.proverbCapsuleLabel}</span>
+              <button
+                type="button"
+                className="proverb-cycle-btn"
+                onClick={() => setProverbIdx((i) => (i + 1) % t.proverbs.length)}
+              >
+                {t.nextProverbBtn}
+              </button>
+            </div>
+            <blockquote className="proverb-quote">“{activeProverb.quote}”</blockquote>
+            <div className="proverb-meta-row">
+              <span className="proverb-reflection">{activeProverb.reflection}</span>
+              <cite className="proverb-source">— {activeProverb.source}</cite>
+            </div>
+          </aside>
 
           {/* R1 Event Horizon Drag & Drop Portal */}
           <div
