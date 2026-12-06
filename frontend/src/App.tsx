@@ -1,35 +1,87 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import {
   getDocumentDetail,
   triggerAnalyze,
   triggerSummarize,
   triggerTranslate,
-  uploadDocument,
+  uploadDocumentWithProgress,
 } from "./api/client";
+import { CosmicStarfield } from "./components/CosmicStarfield";
+import { MarkdownRenderer } from "./components/MarkdownRenderer";
 import { MOCK_DOCUMENT_DETAIL } from "./mocks/sampleData";
-import type { DocumentDetailResponse } from "./types/contract";
+import type { DocumentDetailResponse, Section, TaskStatus } from "./types/contract";
+import {
+  exportAnalysisDocx,
+  exportAnalysisMd,
+  exportGlossaryCsv,
+  exportOutlineMd,
+  exportQuizCsv,
+  exportQuizMd,
+  exportSummaryDocx,
+  exportSummaryMd,
+  exportTranslationDocx,
+  exportTranslationMd,
+} from "./utils/exporters";
 
 type TabKey = "translation" | "summary" | "analysis";
+
+const PRESET_LANGS: { code: string; label: string }[] = [
+  { code: "zh", label: "简体中文 (zh)" },
+  { code: "ms", label: "Bahasa Melayu (ms)" },
+  { code: "ja", label: "日本語 (ja)" },
+  { code: "ko", label: "한국어 (ko)" },
+  { code: "es", label: "Español (es)" },
+  { code: "fr", label: "Français (fr)" },
+  { code: "de", label: "Deutsch (de)" },
+  { code: "ar", label: "العربية (ar)" },
+];
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  pending: "待启动",
+  running: "星轨演算中",
+  done: "已完成",
+  failed: "异常待重试",
+};
 
 export function App() {
   const [detail, setDetail] = useState<DocumentDetailResponse | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("translation");
   const [bilingualView, setBilingualView] = useState<boolean>(true);
-  const [targetLang, setTargetLang] = useState<string>("zh");
-  const [revealedQuiz, setRevealedQuiz] = useState<Record<number, boolean>>({});
+  const [selectedLangs, setSelectedLangs] = useState<string[]>(["zh"]);
+  const [customLangInput, setCustomLangInput] = useState<string>("");
+  const [viewingLang, setViewingLang] = useState<string>("zh");
+  const [glossaryFilter, setGlossaryFilter] = useState<string>("");
+  const [termFilter, setTermFilter] = useState<string>("");
+
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [dragActive, setDragActive] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [uploading, setUploading] = useState<boolean>(false);
+
+  const [starMotionPaused, setStarMotionPaused] = useState<boolean>(false);
+  const [checkedObjectives, setCheckedObjectives] = useState<Record<number, boolean>>({});
+  const [selectedQuizOption, setSelectedQuizOption] = useState<Record<number, number>>({});
+  const [revealedQuiz, setRevealedQuiz] = useState<Record<number, boolean>>({});
+  const [previewSection, setPreviewSection] = useState<Section | null>(null);
+  const [allSummaryOpen, setAllSummaryOpen] = useState<boolean>(true);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const tabRefs = useRef<Record<TabKey, HTMLButtonElement | null>>({
+    translation: null,
+    summary: null,
+    analysis: null,
+  });
 
   const docId = detail?.document.id ?? null;
 
+  // Poll backend while any task is in `running` state
   useEffect(() => {
-    if (!docId) return;
+    if (!docId || docId === MOCK_DOCUMENT_DETAIL.document.id) return;
     const t = detail?.tasks;
-    const anyActive =
+    const anyRunning =
       t?.translation.status === "running" ||
       t?.summary.status === "running" ||
       t?.analysis.status === "running";
-    if (!anyActive) return;
+    if (!anyRunning) return;
 
     const timer = window.setInterval(async () => {
       try {
@@ -38,272 +90,1061 @@ export function App() {
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
       }
-    }, 2000);
+    }, 1800);
+
     return () => window.clearInterval(timer);
   }, [docId, detail]);
 
-  async function handleFileSelect(file: File) {
+  // Keep `viewingLang` synced with available translated items
+  useEffect(() => {
+    const items = detail?.tasks.translation.data?.items;
+    if (items && items.length > 0 && !items.some((i) => i.lang === viewingLang)) {
+      setViewingLang(items[0].lang);
+    }
+  }, [detail, viewingLang]);
+
+  function toggleTargetLang(code: string) {
+    const norm = code.trim().toLowerCase();
+    if (!norm) return;
+    setSelectedLangs((prev) => {
+      if (prev.includes(norm)) {
+        return prev.length > 1 ? prev.filter((c) => c !== norm) : prev;
+      }
+      return [...prev, norm];
+    });
+  }
+
+  function handleAddCustomLang() {
+    const clean = customLangInput.trim().toLowerCase();
+    if (!/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(clean)) {
+      setErrorMsg("请输入合法的 ISO 639-1 语言代码（例如：zh、ms、vi、th、pt）。");
+      return;
+    }
     setErrorMsg(null);
-    setUploading(true);
+    if (!selectedLangs.includes(clean)) {
+      setSelectedLangs((prev) => [...prev, clean]);
+    }
+    setViewingLang(clean);
+    setCustomLangInput("");
+  }
+
+  async function processFile(file: File) {
+    setErrorMsg(null);
+    setUploadProgress(1);
+    setSelectedQuizOption({});
+    setRevealedQuiz({});
+    setCheckedObjectives({});
+    setPreviewSection(null);
+
     try {
-      const up = await uploadDocument(file);
+      const up = await uploadDocumentWithProgress(file, (pct) => setUploadProgress(pct));
+      const helperLang = selectedLangs[0] || "zh";
       await Promise.all([
-        triggerTranslate(up.id, [targetLang]),
+        triggerTranslate(up.id, selectedLangs),
         triggerSummarize(up.id),
-        triggerAnalyze(up.id, targetLang),
+        triggerAnalyze(up.id, helperLang),
       ]);
-      const initial = await getDocumentDetail(up.id);
-      setDetail(initial);
+      const fresh = await getDocumentDetail(up.id);
+      setDetail(fresh);
+      setViewingLang(selectedLangs[0] || "zh");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
-      setUploading(false);
+      window.setTimeout(() => setUploadProgress(null), 500);
     }
   }
 
-  function downloadText(filename: string, content: string, mime = "text/markdown;charset=utf-8") {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function handleRetryTask(task: TabKey, force = true) {
+    if (!detail) return;
+    if (detail.document.id === MOCK_DOCUMENT_DETAIL.document.id) return;
+    setErrorMsg(null);
+    try {
+      const id = detail.document.id;
+      if (task === "translation") {
+        await triggerTranslate(id, selectedLangs, force);
+      } else if (task === "summary") {
+        await triggerSummarize(id, force);
+      } else {
+        await triggerAnalyze(id, selectedLangs[0] || "zh", force);
+      }
+      const fresh = await getDocumentDetail(id);
+      setDetail(fresh);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
   }
 
-  const trItem =
-    detail?.tasks.translation.data?.items.find((i) => i.lang === targetLang) ??
-    detail?.tasks.translation.data?.items[0];
+  function handleDrop(ev: DragEvent<HTMLDivElement>) {
+    ev.preventDefault();
+    setDragActive(false);
+    const f = ev.dataTransfer.files?.[0];
+    if (f) void processFile(f);
+  }
+
+  function handleTabKeyDown(ev: KeyboardEvent<HTMLDivElement>) {
+    const order: TabKey[] = ["translation", "summary", "analysis"];
+    const idx = order.indexOf(activeTab);
+    if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      const next = order[(idx + 1) % order.length];
+      setActiveTab(next);
+      tabRefs.current[next]?.focus();
+    } else if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      const prev = order[(idx - 1 + order.length) % order.length];
+      setActiveTab(prev);
+      tabRefs.current[prev]?.focus();
+    }
+  }
+
+  function openSourceSectionModal(sectionId: string) {
+    if (!detail) return;
+    const found = detail.document.sections.find((s) => s.id === sectionId);
+    if (found) {
+      setPreviewSection(found);
+    }
+  }
+
+  const trTask = detail?.tasks.translation;
+  const smTask = detail?.tasks.summary;
+  const anTask = detail?.tasks.analysis;
+
+  const activeTrItem =
+    trTask?.data?.items.find((i) => i.lang === viewingLang) ?? trTask?.data?.items[0] ?? null;
+
+  const filteredGlossary =
+    activeTrItem?.glossary.filter(
+      (g) =>
+        !glossaryFilter.trim() ||
+        g.src.toLowerCase().includes(glossaryFilter.toLowerCase()) ||
+        g.tgt.toLowerCase().includes(glossaryFilter.toLowerCase()),
+    ) ?? [];
+
+  const filteredKeyTerms =
+    anTask?.data?.key_terms.filter(
+      (kt) =>
+        !termFilter.trim() ||
+        kt.term.toLowerCase().includes(termFilter.toLowerCase()) ||
+        kt.translation.toLowerCase().includes(termFilter.toLowerCase()) ||
+        kt.definition.toLowerCase().includes(termFilter.toLowerCase()),
+    ) ?? [];
+
+  const answeredCount = Object.keys(selectedQuizOption).length;
+  const correctCount =
+    anTask?.data?.quiz.reduce(
+      (acc, q, idx) => acc + (selectedQuizOption[idx] === q.answer_index ? 1 : 0),
+      0,
+    ) ?? 0;
 
   return (
-    <div className="app-shell">
-      <header className="top-header">
-        <div>
-          <h1>Edu-Doc-Agent</h1>
-          <p className="subtitle">智能教学文档精准转译 · 结构总结 · 讲义大纲与自测（v2.1 Baseline）</p>
-        </div>
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={() => {
-            setErrorMsg(null);
-            setDetail(MOCK_DOCUMENT_DETAIL);
-          }}
-        >
-          加载示例讲义（Mock 预览）
-        </button>
-      </header>
+    <div className="cosmos-root">
+      <CosmicStarfield paused={starMotionPaused} />
 
-      <section className="upload-panel" aria-label="上传教学文档">
-        <label className="file-drop">
-          <span>
-            {uploading
-              ? "正在上传并解析..."
-              : "点击或拖拽上传 PDF / Word (.docx) / Markdown / TXT（≤50MB）"}
-          </span>
-          <input
-            type="file"
-            accept=".pdf,.docx,.md,.markdown,.txt"
-            disabled={uploading}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleFileSelect(f);
-            }}
-          />
-        </label>
-        <div className="lang-bar">
-          <label htmlFor="lang-input">目标语种（ISO 639-1）：</label>
-          <input
-            id="lang-input"
-            value={targetLang}
-            onChange={(e) => setTargetLang(e.target.value.trim().toLowerCase() || "zh")}
-            maxLength={5}
-          />
-        </div>
-        {errorMsg && (
-          <div className="error-banner" role="alert">
-            {errorMsg}
-          </div>
-        )}
-      </section>
-
-      {detail && (
-        <main className="workspace">
-          <div className="doc-meta-bar">
-            <strong>{detail.document.title}</strong>
-            <span>源语言：{detail.document.source_lang}</span>
-            {detail.document.meta.ocr_used && <span className="badge">OCR 已启用</span>}
-          </div>
-
-          <nav className="tabs" role="tablist">
-            {(["translation", "summary", "analysis"] as TabKey[]).map((tab) => (
-              <button
-                key={tab}
-                role="tab"
-                type="button"
-                aria-selected={activeTab === tab}
-                className={activeTab === tab ? "tab active" : "tab"}
-                onClick={() => setActiveTab(tab)}
-              >
-                {tab === "translation" && `转译 (${detail.tasks.translation.status})`}
-                {tab === "summary" && `总结 (${detail.tasks.summary.status})`}
-                {tab === "analysis" && `分析 & 测验 (${detail.tasks.analysis.status})`}
-              </button>
-            ))}
-          </nav>
-
-          {activeTab === "translation" && (
-            <section className="tab-panel">
-              <div className="toolbar">
-                <button type="button" onClick={() => setBilingualView((v) => !v)}>
-                  {bilingualView ? "切换为：仅看译文" : "切换为：原文/译文双栏对照"}
-                </button>
-                {trItem && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadText(
-                        `${detail.document.meta.filename}.${trItem.lang}.md`,
-                        trItem.sections.map((s) => `## ${s.heading}\n\n${s.content_md}`).join("\n\n"),
-                      )
-                    }
-                  >
-                    导出译文 (.md)
-                  </button>
-                )}
+      <div className="cosmos-container">
+        {/* Top Navigation Bar */}
+        <header className="cosmos-topbar">
+          <div className="brand-cluster">
+            <div className="orbital-emblem" aria-hidden="true">
+              <span className="orbit-ring orbit-ring-outer" />
+              <span className="orbit-ring orbit-ring-inner" />
+              <span className="orbit-core" />
+            </div>
+            <div>
+              <div className="brand-title-row">
+                <span className="brand-title">ASTRAL LEXICON</span>
+                <span className="brand-divider">·</span>
+                <span className="brand-cn">知海星图</span>
               </div>
+              <p className="brand-epigraph">
+                浩瀚学海如璀璨银河，吾辈虽如微尘，亦借星光洞见每一行公式与思想。
+              </p>
+            </div>
+          </div>
 
-              {trItem ? (
-                <div className="sections-list">
-                  {detail.document.sections.map((orig) => {
-                    const trans = trItem.sections.find((t) => t.id === orig.id);
-                    return (
-                      <div
-                        key={orig.id}
-                        id={orig.id}
-                        className={bilingualView ? "bilingual-row" : "single-row"}
-                      >
-                        {bilingualView && (
-                          <article className="card source-card">
-                            <h3>{orig.heading}</h3>
-                            <pre className="md-pre">{orig.content_md}</pre>
-                          </article>
-                        )}
-                        <article className="card target-card">
-                          <h3>{trans?.heading ?? orig.heading}</h3>
-                          <pre className="md-pre">{trans?.content_md ?? ""}</pre>
-                        </article>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p>状态：{detail.tasks.translation.progress ?? detail.tasks.translation.status}</p>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="cosmos-btn ghost-btn"
+              aria-pressed={starMotionPaused}
+              onClick={() => setStarMotionPaused((p) => !p)}
+              title="切换星空流动动画（无障碍动效控制）"
+            >
+              {starMotionPaused ? "✦ 唤醒流动银河" : "✧ 静止深空星幕"}
+            </button>
+            <button
+              type="button"
+              className="cosmos-btn nebula-btn"
+              onClick={() => {
+                setErrorMsg(null);
+                setSelectedQuizOption({});
+                setRevealedQuiz({});
+                setCheckedObjectives({});
+                setDetail(MOCK_DOCUMENT_DETAIL);
+                setViewingLang("zh");
+              }}
+            >
+              ★ 载入星河示范讲义
+            </button>
+          </div>
+        </header>
+
+        {/* Hero & Upload Observatory */}
+        <section className="glass-observatory upload-observatory" aria-labelledby="observatory-heading">
+          <div className="observatory-header">
+            <div>
+              <span className="eyebrow-tag">GEMINI 4 CARBON · ACADEMIC INTELLIGENCE</span>
+              <h1 id="observatory-heading" className="hero-heading">
+                智能教学文档精准转译 · 凝练总结 · 溯源解析
+              </h1>
+              <p className="hero-desc">
+                专为跨语种精读全英文理工课件打造——100% 守护 LaTeX 数学公式、代码块与学术术语一致性，自动拆解前置知识并生成可回溯原文章节的自测星图。
+              </p>
+            </div>
+          </div>
+
+          {/* R1 Drag & Drop Portal */}
+          <div
+            className={`starlight-dropzone ${dragActive ? "dropzone-active" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={handleDrop}
+            role="button"
+            tabIndex={0}
+            aria-label="拖拽或点击上传教学文档（支持 PDF、Word .docx、Markdown、TXT，单文件不超过 50MB）"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,.md,.markdown,.txt"
+              className="sr-only-input"
+              tabIndex={-1}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void processFile(f);
+                e.target.value = "";
+              }}
+            />
+            <div className="dropzone-glyph" aria-hidden="true">
+              ✦
+            </div>
+            <p className="dropzone-main-text">
+              {uploadProgress !== null
+                ? `正在穿越星轨上传与解析文档... ${uploadProgress}%`
+                : "将英文讲义 / 课件拖拽至此，或点击选择本地文档"}
+            </p>
+            <p className="dropzone-sub-text">
+              支持 PDF（含扫描件自动 OCR） · Word (`.docx`) · Markdown (`.md`) · 纯文本 (`.txt`) ｜ 上限 ≤ 50 MB
+            </p>
+
+            {uploadProgress !== null && (
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={uploadProgress}
+              >
+                <div className="progress-comet" style={{ width: `${uploadProgress}%` }} />
+              </div>
+            )}
+          </div>
+
+          {/* R2 Multi-Language Selector */}
+          <div className="lang-constellation">
+            <div className="lang-header-row">
+              <span className="section-label">转译目标语种（多选，支持任意 ISO 639-1 代码）：</span>
+              {detail && detail.document.id !== MOCK_DOCUMENT_DETAIL.document.id && (
+                <button
+                  type="button"
+                  className="cosmos-btn mini-accent-btn"
+                  onClick={() => void handleRetryTask("translation", false)}
+                >
+                  ✦ 对已选语种执行增量转译
+                </button>
               )}
-            </section>
-          )}
+            </div>
 
-          {activeTab === "summary" && (
-            <section className="tab-panel">
-              {detail.tasks.summary.data ? (
-                <div className="card">
-                  <h3>执行摘要</h3>
-                  <p>{detail.tasks.summary.data.executive_summary}</p>
-                  <h3>核心要点</h3>
-                  <ul>
-                    {detail.tasks.summary.data.key_points.map((pt, i) => (
-                      <li key={i}>{pt}</li>
-                    ))}
-                  </ul>
-                  <h3>分节摘要</h3>
-                  {detail.tasks.summary.data.section_summaries.map((sec) => (
-                    <details key={sec.id} open>
-                      <summary>{sec.heading}</summary>
-                      <p>{sec.summary}</p>
-                    </details>
-                  ))}
+            <div className="lang-chips-wrap" role="group" aria-label="目标语种多选">
+              {PRESET_LANGS.map((item) => {
+                const active = selectedLangs.includes(item.code);
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    aria-pressed={active}
+                    className={`lang-chip ${active ? "lang-chip-selected" : ""}`}
+                    onClick={() => toggleTargetLang(item.code)}
+                  >
+                    {active ? "✦ " : ""}
+                    {item.label}
+                  </button>
+                );
+              })}
+
+              {selectedLangs
+                .filter((code) => !PRESET_LANGS.some((p) => p.code === code))
+                .map((customCode) => (
+                  <button
+                    key={customCode}
+                    type="button"
+                    aria-pressed={true}
+                    className="lang-chip lang-chip-selected"
+                    onClick={() => toggleTargetLang(customCode)}
+                  >
+                    ✦ 自定义 ({customCode})
+                  </button>
+                ))}
+
+              <div className="custom-lang-adder">
+                <label htmlFor="iso-lang-input" className="sr-only">
+                  输入自定义 ISO 639-1 语种代码
+                </label>
+                <input
+                  id="iso-lang-input"
+                  type="text"
+                  placeholder="其他语种如 vi / th"
+                  value={customLangInput}
+                  maxLength={8}
+                  onChange={(e) => setCustomLangInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomLang();
+                    }
+                  }}
+                />
+                <button type="button" className="cosmos-btn ghost-mini-btn" onClick={handleAddCustomLang}>
+                  + 添加
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="cosmos-alert" role="alert">
+              <div>
+                <strong>⚠ 星际链路提示：</strong> {errorMsg}
+              </div>
+              <button
+                type="button"
+                className="ghost-mini-btn"
+                onClick={() => setErrorMsg(null)}
+                aria-label="关闭错误提示"
+              >
+                关闭
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Active Document Workspace */}
+        {detail && (
+          <main className="document-cosmos" aria-live="polite">
+            {/* Document Telemetry Header */}
+            <div className="glass-observatory telemetry-bar">
+              <div className="telemetry-main">
+                <h2 className="doc-title-heading">{detail.document.title}</h2>
+                <div className="telemetry-badges">
+                  <span className="star-badge">文件：{detail.document.meta.filename}</span>
+                  <span className="star-badge">源语种：{detail.document.source_lang.toUpperCase()}</span>
+                  <span className="star-badge">章节数：{detail.document.sections.length} 节</span>
+                  {detail.document.meta.page_count && (
+                    <span className="star-badge">页数：{detail.document.meta.page_count} 页</span>
+                  )}
+                  {detail.document.meta.ocr_used && (
+                    <span className="star-badge ocr-badge">✦ OCR 扫描件识别已启用</span>
+                  )}
                 </div>
-              ) : (
-                <p>状态：{detail.tasks.summary.status}</p>
-              )}
-            </section>
-          )}
+              </div>
+            </div>
 
-          {activeTab === "analysis" && (
-            <section className="tab-panel">
-              {detail.tasks.analysis.data ? (
-                <div className="analysis-grid">
-                  <div className="card">
-                    <h3>核心术语表（原文 + 译法 + 释义）</h3>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Term</th>
-                          <th>译法</th>
-                          <th>释义</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {detail.tasks.analysis.data.key_terms.map((kt, i) => (
-                          <tr key={i}>
-                            <td>{kt.term}</td>
-                            <td>{kt.translation}</td>
-                            <td>{kt.definition}</td>
-                          </tr>
+            {/* R3 Accessible Tabs */}
+            <div
+              className="cosmos-tablist"
+              role="tablist"
+              aria-label="教学文档智能处理结果视图"
+              onKeyDown={handleTabKeyDown}
+            >
+              {(
+                [
+                  {
+                    key: "translation" as TabKey,
+                    title: "星轨精准转译",
+                    status: detail.tasks.translation.status,
+                    progress: detail.tasks.translation.progress,
+                  },
+                  {
+                    key: "summary" as TabKey,
+                    title: "星核凝练总结",
+                    status: detail.tasks.summary.status,
+                    progress: detail.tasks.summary.progress,
+                  },
+                  {
+                    key: "analysis" as TabKey,
+                    title: "深空解析 · 大纲与自测",
+                    status: detail.tasks.analysis.status,
+                    progress: detail.tasks.analysis.progress,
+                  },
+                ] as const
+              ).map((t) => {
+                const selected = activeTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    ref={(el) => {
+                      tabRefs.current[t.key] = el;
+                    }}
+                    id={`tab-${t.key}`}
+                    role="tab"
+                    type="button"
+                    tabIndex={selected ? 0 : -1}
+                    aria-selected={selected}
+                    aria-controls={`panel-${t.key}`}
+                    className={`cosmos-tab ${selected ? "cosmos-tab-active" : ""}`}
+                    onClick={() => setActiveTab(t.key)}
+                  >
+                    <span className="tab-name">{t.title}</span>
+                    <span className={`status-pill status-${t.status}`}>
+                      {t.status === "running" && t.progress ? t.progress : STATUS_LABELS[t.status]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* =====================================================
+                TAB 1: TRANSLATION VIEW (R4 + R7)
+               ===================================================== */}
+            {activeTab === "translation" && (
+              <section
+                id="panel-translation"
+                role="tabpanel"
+                aria-labelledby="tab-translation"
+                className="glass-observatory view-panel"
+              >
+                <div className="panel-toolbar">
+                  <div className="toolbar-group">
+                    {trTask?.data?.items && trTask.data.items.length > 0 && (
+                      <div className="lang-switcher" role="group" aria-label="切换已生成目标语言">
+                        {trTask.data.items.map((it) => (
+                          <button
+                            key={it.lang}
+                            type="button"
+                            className={`pill-switch ${viewingLang === it.lang ? "pill-switch-active" : ""}`}
+                            onClick={() => setViewingLang(it.lang)}
+                          >
+                            译文：{it.lang.toUpperCase()}
+                          </button>
                         ))}
-                      </tbody>
-                    </table>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="cosmos-btn ghost-btn"
+                      aria-pressed={bilingualView}
+                      onClick={() => setBilingualView((v) => !v)}
+                    >
+                      {bilingualView ? "⇄ 切换为：沉浸单栏译文" : "⇄ 切换为：原文 / 译文双栏对照"}
+                    </button>
                   </div>
 
-                  <div className="card">
-                    <h3>讲义大纲（Outline）</h3>
-                    <ul>
-                      {detail.tasks.analysis.data.outline.objectives.map((obj, i) => (
-                        <li key={i}>目标：{obj}</li>
-                      ))}
-                    </ul>
+                  {activeTrItem && (
+                    <div className="toolbar-group">
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => exportTranslationMd(detail.document, activeTrItem)}
+                      >
+                        ↓ 导出译文 (.md)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => void exportTranslationDocx(detail.document, activeTrItem)}
+                      >
+                        ↓ 导出译文 (.docx)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() =>
+                          exportGlossaryCsv(
+                            detail.document,
+                            anTask?.data ?? null,
+                            activeTrItem.glossary,
+                          )
+                        }
+                      >
+                        ↓ 导出术语表 (.csv)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {trTask?.status === "running" && (
+                  <div className="orbital-loading">
+                    <div className="spinner-orbit" aria-hidden="true" />
+                    <p>正在沿星轨逐节精准转译并校验公式完整性（{trTask.progress ?? "处理中"}）...</p>
+                  </div>
+                )}
+
+                {trTask?.status === "failed" && (
+                  <div className="cosmos-alert" role="alert">
+                    <div>
+                      <strong>转译任务未完成：</strong> {trTask.error?.message ?? "未知异常"}
+                    </div>
+                    <button
+                      type="button"
+                      className="cosmos-btn nebula-btn"
+                      onClick={() => void handleRetryTask("translation", true)}
+                    >
+                      ↻ 立即重试转译
+                    </button>
+                  </div>
+                )}
+
+                {activeTrItem && (
+                  <>
+                    <div className="sections-constellation">
+                      {detail.document.sections.map((origSec) => {
+                        const transSec = activeTrItem.sections.find((s) => s.id === origSec.id);
+                        return (
+                          <div
+                            key={origSec.id}
+                            id={`trans-${origSec.id}`}
+                            className={bilingualView ? "bilingual-grid" : "single-column-grid"}
+                          >
+                            {bilingualView && (
+                              <article className="nebula-card source-pane">
+                                <header className="pane-header">
+                                  <span className="sec-anchor-tag">{origSec.id} · 原文</span>
+                                  <h3 className="pane-heading">{origSec.heading}</h3>
+                                </header>
+                                <MarkdownRenderer markdown={origSec.content_md} />
+                              </article>
+                            )}
+
+                            <article className="nebula-card target-pane">
+                              <header className="pane-header">
+                                <span className="sec-anchor-tag accent-tag">
+                                  {origSec.id} · {activeTrItem.lang.toUpperCase()} 精准译文
+                                </span>
+                                <h3 className="pane-heading">{transSec?.heading ?? origSec.heading}</h3>
+                              </header>
+                              <MarkdownRenderer markdown={transSec?.content_md ?? ""} />
+                            </article>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Glossary Drawer */}
+                    {activeTrItem.glossary.length > 0 && (
+                      <div className="nebula-card glossary-panel">
+                        <div className="subpanel-header">
+                          <h3>✦ 本语种全文锁定术语表（Glossary · 同词同译）</h3>
+                          <input
+                            type="search"
+                            placeholder="搜索原文或译名..."
+                            aria-label="搜索转译术语表"
+                            value={glossaryFilter}
+                            onChange={(e) => setGlossaryFilter(e.target.value)}
+                          />
+                        </div>
+                        <div className="glossary-chips-grid">
+                          {filteredGlossary.map((g, idx) => (
+                            <div key={idx} className="glossary-pair-card">
+                              <span className="glossary-src">{g.src}</span>
+                              <span className="glossary-arrow">→</span>
+                              <span className="glossary-tgt">{g.tgt}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
+            {/* =====================================================
+                TAB 2: SUMMARY VIEW (R5 + R7)
+               ===================================================== */}
+            {activeTab === "summary" && (
+              <section
+                id="panel-summary"
+                role="tabpanel"
+                aria-labelledby="tab-summary"
+                className="glass-observatory view-panel"
+              >
+                <div className="panel-toolbar">
+                  <div className="toolbar-group">
+                    <button
+                      type="button"
+                      className="cosmos-btn ghost-btn"
+                      onClick={() => setAllSummaryOpen((o) => !o)}
+                    >
+                      {allSummaryOpen ? "▲ 全部折叠分节摘要" : "▼ 全部展开分节摘要"}
+                    </button>
                   </div>
 
-                  <div className="card">
-                    <h3>自测题（点击展开答案与解析）</h3>
-                    {detail.tasks.analysis.data.quiz.map((q, idx) => (
-                      <div key={idx} className="quiz-item">
-                        <p>
-                          <strong>Q{idx + 1}.</strong> {q.question}{" "}
-                          <span className="badge">来源：{q.source_ref}</span>
-                        </p>
-                        <ol type="A">
-                          {q.options.map((opt, oi) => (
-                            <li key={oi}>{opt}</li>
+                  {smTask?.data && (
+                    <div className="toolbar-group">
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => exportSummaryMd(detail.document, smTask.data!)}
+                      >
+                        ↓ 导出总结 (.md)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => void exportSummaryDocx(detail.document, smTask.data!)}
+                      >
+                        ↓ 导出总结 (.docx)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {smTask?.status === "running" && (
+                  <div className="orbital-loading">
+                    <div className="spinner-orbit" aria-hidden="true" />
+                    <p>正在凝练全文核心命题与分节摘要...</p>
+                  </div>
+                )}
+
+                {smTask?.status === "failed" && (
+                  <div className="cosmos-alert" role="alert">
+                    <div>
+                      <strong>总结任务未完成：</strong> {smTask.error?.message ?? "未知异常"}
+                    </div>
+                    <button
+                      type="button"
+                      className="cosmos-btn nebula-btn"
+                      onClick={() => void handleRetryTask("summary", true)}
+                    >
+                      ↻ 立即重试总结
+                    </button>
+                  </div>
+                )}
+
+                {smTask?.data && (
+                  <div className="summary-stack">
+                    <article className="nebula-card corona-highlight-card">
+                      <div className="subpanel-header">
+                        <h3>★ 星冕执行摘要（Executive Summary）</h3>
+                        <span className="star-badge">
+                          {smTask.data.executive_summary.length} / 300 字上限
+                        </span>
+                      </div>
+                      <p className="exec-summary-text">{smTask.data.executive_summary}</p>
+                    </article>
+
+                    <article className="nebula-card">
+                      <h3>✦ 核心知识星标（Key Takeaways）</h3>
+                      <ul className="constellation-points">
+                        {smTask.data.key_points.map((pt, idx) => (
+                          <li key={idx}>
+                            <span className="point-index">{String(idx + 1).padStart(2, "0")}</span>
+                            <span>{pt}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </article>
+
+                    <article className="nebula-card">
+                      <h3>✦ 分节脉络摘要（可折叠）</h3>
+                      <div className="accordion-list">
+                        {smTask.data.section_summaries.map((sec) => (
+                          <details
+                            key={`${sec.id}-${allSummaryOpen}`}
+                            open={allSummaryOpen}
+                            className="cosmos-details"
+                          >
+                            <summary>
+                              <span className="sec-anchor-tag">{sec.id}</span>
+                              <strong>{sec.heading}</strong>
+                            </summary>
+                            <div className="details-body">
+                              <p>{sec.summary}</p>
+                            </div>
+                          </details>
+                        ))}
+                      </div>
+                    </article>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* =====================================================
+                TAB 3: ANALYSIS, OUTLINE & QUIZ VIEW (R6 + R7)
+               ===================================================== */}
+            {activeTab === "analysis" && (
+              <section
+                id="panel-analysis"
+                role="tabpanel"
+                aria-labelledby="tab-analysis"
+                className="glass-observatory view-panel"
+              >
+                {anTask?.data && (
+                  <div className="panel-toolbar wrap-toolbar">
+                    <div className="toolbar-group">
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => exportAnalysisMd(detail.document, anTask.data!)}
+                      >
+                        ↓ 分析全集 (.md)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => void exportAnalysisDocx(detail.document, anTask.data!)}
+                      >
+                        ↓ 分析全集 (.docx)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => exportOutlineMd(detail.document, anTask.data!)}
+                      >
+                        ↓ 讲义大纲 (.md)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() =>
+                          exportGlossaryCsv(
+                            detail.document,
+                            anTask.data!,
+                            activeTrItem?.glossary ?? [],
+                          )
+                        }
+                      >
+                        ↓ 术语表 (.csv)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => exportQuizMd(detail.document, anTask.data!)}
+                      >
+                        ↓ 测验题 (.md)
+                      </button>
+                      <button
+                        type="button"
+                        className="cosmos-btn export-btn"
+                        onClick={() => exportQuizCsv(detail.document, anTask.data!)}
+                      >
+                        ↓ 测验题 (.csv 含答案)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {anTask?.status === "running" && (
+                  <div className="orbital-loading">
+                    <div className="spinner-orbit" aria-hidden="true" />
+                    <p>正在构建讲义知识星图、拆解前置难点并设计可溯源考题...</p>
+                  </div>
+                )}
+
+                {anTask?.status === "failed" && (
+                  <div className="cosmos-alert" role="alert">
+                    <div>
+                      <strong>深度分析未完成：</strong> {anTask.error?.message ?? "未知异常"}
+                    </div>
+                    <button
+                      type="button"
+                      className="cosmos-btn nebula-btn"
+                      onClick={() => void handleRetryTask("analysis", true)}
+                    >
+                      ↻ 立即重试分析
+                    </button>
+                  </div>
+                )}
+
+                {anTask?.data && (
+                  <div className="analysis-constellation">
+                    {/* Row 1: Structure Tree + Study Order */}
+                    <div className="two-col-cosmos">
+                      <article className="nebula-card">
+                        <h3>✦ 章节逻辑结构树（点击节点预览原文）</h3>
+                        <ul className="structure-tree">
+                          {anTask.data.structure.map((st, idx) => (
+                            <li
+                              key={idx}
+                              style={{ paddingLeft: `${Math.max(0, st.level - 1) * 1.25}rem` }}
+                            >
+                              <button
+                                type="button"
+                                className="tree-node-btn"
+                                onClick={() => openSourceSectionModal(st.id)}
+                              >
+                                <span className="sec-anchor-tag">{st.id}</span>
+                                <strong>{st.heading}</strong>
+                              </button>
+                              <p className="tree-purpose">{st.purpose}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </article>
+
+                      <article className="nebula-card">
+                        <h3>✦ 建议学习星航路线（Study Order）</h3>
+                        <ol className="study-pathway">
+                          {anTask.data.suggested_study_order.map((step, idx) => (
+                            <li key={idx}>
+                              <span className="pathway-step-num">{idx + 1}</span>
+                              <span>{step}</span>
+                            </li>
                           ))}
                         </ol>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRevealedQuiz((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                          }
-                        >
-                          {revealedQuiz[idx] ? "收起答案" : "查看答案与解析"}
-                        </button>
-                        {revealedQuiz[idx] && (
-                          <div className="quiz-answer">
-                            <p>
-                              正确答案：<strong>{String.fromCharCode(65 + q.answer_index)}</strong>
+                      </article>
+                    </div>
+
+                    {/* Row 2: Difficult Points & Prerequisites */}
+                    <article className="nebula-card">
+                      <h3>✦ 核心认知难点与前置知识拆解（Difficult Points & Prerequisites）</h3>
+                      <div className="difficult-grid">
+                        {anTask.data.difficult_points.map((dp, idx) => (
+                          <div key={idx} className="difficult-item-card">
+                            <h4>⚡ {dp.point}</h4>
+                            <p className="diff-reason">
+                              <strong>易错根源：</strong>
+                              {dp.reason}
                             </p>
-                            <p>{q.explanation}</p>
+                            <div className="prereq-box">
+                              <span className="prereq-tag">必备前置知识</span>
+                              <span>{dp.prerequisite}</span>
+                            </div>
                           </div>
-                        )}
+                        ))}
                       </div>
-                    ))}
+                    </article>
+
+                    {/* Row 3: Lecture Outline */}
+                    <article className="nebula-card corona-highlight-card">
+                      <div className="subpanel-header">
+                        <h3>★ 讲义复习大纲（Lecture Outline）</h3>
+                        <span className="star-badge">点击学习目标可自检勾选</span>
+                      </div>
+
+                      <div className="outline-objectives">
+                        <h4>学习目标（Learning Objectives）</h4>
+                        {anTask.data.outline.objectives.map((obj, idx) => (
+                          <label key={idx} className="objective-check-row">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(checkedObjectives[idx])}
+                              onChange={() =>
+                                setCheckedObjectives((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                              }
+                            />
+                            <span className={checkedObjectives[idx] ? "obj-done" : ""}>{obj}</span>
+                          </label>
+                        ))}
+                      </div>
+
+                      <div className="outline-sections-grid">
+                        {anTask.data.outline.sections.map((os, idx) => (
+                          <div key={idx} className="outline-sec-box">
+                            <div className="outline-sec-head">
+                              <span className="sec-anchor-tag">{os.id}</span>
+                              <strong>{os.title}</strong>
+                            </div>
+                            <ul>
+                              {os.points.map((pt, pi) => (
+                                <li key={pi}>{pt}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </article>
+
+                    {/* Row 4: Key Terms Table */}
+                    <article className="nebula-card">
+                      <div className="subpanel-header">
+                        <h3>✦ 专业术语精解表（原文 + 译法 + 严谨定义）</h3>
+                        <input
+                          type="search"
+                          placeholder="过滤术语或定义..."
+                          aria-label="过滤核心术语表"
+                          value={termFilter}
+                          onChange={(e) => setTermFilter(e.target.value)}
+                        />
+                      </div>
+                      <div className="table-scroll">
+                        <table className="cosmic-table">
+                          <thead>
+                            <tr>
+                              <th>原文术语 (Term)</th>
+                              <th>标准译法</th>
+                              <th>严谨学术释义</th>
+                              <th>讲义语境 / 出处</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredKeyTerms.map((kt, idx) => (
+                              <tr key={idx}>
+                                <td className="term-en">{kt.term}</td>
+                                <td className="term-zh">{kt.translation}</td>
+                                <td>{kt.definition}</td>
+                                <td className="term-ctx">{kt.context}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </article>
+
+                    {/* Row 5: Traceable Self-Test Quiz */}
+                    <article className="nebula-card quiz-observatory">
+                      <div className="subpanel-header">
+                        <div>
+                          <h3>★ 溯源交互式自测舱（Self-Test Quiz）</h3>
+                          <p className="sub-hint">
+                            答案与深度解析默认折叠；点击选项即可自测，点击章节徽标可直接回查原文依据。
+                          </p>
+                        </div>
+                        <div className="quiz-score-pill">
+                          已作答 {answeredCount} / {anTask.data.quiz.length} 题 · 答对 {correctCount} 题
+                        </div>
+                      </div>
+
+                      <div className="quiz-cards-list">
+                        {anTask.data.quiz.map((q, qIdx) => {
+                          const picked = selectedQuizOption[qIdx];
+                          const isRevealed = Boolean(revealedQuiz[qIdx]);
+                          return (
+                            <div key={qIdx} className="quiz-card">
+                              <div className="quiz-q-header">
+                                <span className="quiz-num">Q{qIdx + 1}</span>
+                                <p className="quiz-question-text">{q.question}</p>
+                                <button
+                                  type="button"
+                                  className="source-ref-btn"
+                                  onClick={() => openSourceSectionModal(q.source_ref)}
+                                  title="点击对照回查原文章节"
+                                >
+                                  ⌖ 原文溯源：{q.source_ref}
+                                </button>
+                              </div>
+
+                              <div className="quiz-options-grid" role="radiogroup" aria-label={`第 ${qIdx + 1} 题选项`}>
+                                {q.options.map((opt, oIdx) => {
+                                  const isPicked = picked === oIdx;
+                                  const isCorrect = oIdx === q.answer_index;
+                                  let stateClass = "";
+                                  if (picked !== undefined || isRevealed) {
+                                    if (isCorrect) stateClass = "opt-correct";
+                                    else if (isPicked) stateClass = "opt-wrong";
+                                  }
+                                  return (
+                                    <button
+                                      key={oIdx}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={isPicked}
+                                      className={`quiz-option-btn ${isPicked ? "opt-picked" : ""} ${stateClass}`}
+                                      onClick={() =>
+                                        setSelectedQuizOption((prev) => ({ ...prev, [qIdx]: oIdx }))
+                                      }
+                                    >
+                                      <span className="opt-letter">
+                                        {String.fromCharCode(65 + oIdx)}
+                                      </span>
+                                      <span>{opt}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="quiz-card-footer">
+                                <button
+                                  type="button"
+                                  aria-expanded={isRevealed}
+                                  className="cosmos-btn ghost-mini-btn"
+                                  onClick={() =>
+                                    setRevealedQuiz((prev) => ({ ...prev, [qIdx]: !prev[qIdx] }))
+                                  }
+                                >
+                                  {isRevealed ? "▲ 收起答案与解析" : "▼ 展开答案与深度解析"}
+                                </button>
+                              </div>
+
+                              {isRevealed && (
+                                <div className="quiz-explanation-box">
+                                  <p className="ans-headline">
+                                    ✦ 正确答案：
+                                    <strong>
+                                      {String.fromCharCode(65 + q.answer_index)}.{" "}
+                                      {q.options[q.answer_index]}
+                                    </strong>
+                                  </p>
+                                  <p className="ans-detail">{q.explanation}</p>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </article>
                   </div>
+                )}
+              </section>
+            )}
+          </main>
+        )}
+
+        {/* Source Section Traceability Modal */}
+        {previewSection && (
+          <div
+            className="cosmos-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-sec-title"
+            onClick={() => setPreviewSection(null)}
+          >
+            <div className="cosmos-modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="subpanel-header">
+                <div>
+                  <span className="sec-anchor-tag accent-tag">原文章节溯源核验 · {previewSection.id}</span>
+                  <h3 id="modal-sec-title">{previewSection.heading}</h3>
                 </div>
-              ) : (
-                <p>状态：{detail.tasks.analysis.status}</p>
-              )}
-            </section>
-          )}
-        </main>
-      )}
+                <button
+                  type="button"
+                  className="cosmos-btn ghost-mini-btn"
+                  onClick={() => setPreviewSection(null)}
+                >
+                  ✕ 关闭
+                </button>
+              </div>
+              <MarkdownRenderer markdown={previewSection.content_md} />
+            </div>
+          </div>
+        )}
+
+        <footer className="cosmos-footer">
+          <p>
+            ASTRAL LEXICON · 知海星图 ｜ Built for ILMUcode : Jom Bina Hackathon · Powered by Gemini 4
+          </p>
+        </footer>
+      </div>
     </div>
   );
 }
