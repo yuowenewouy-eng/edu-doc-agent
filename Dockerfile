@@ -2,7 +2,7 @@
 FROM node:20-slim AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
-RUN npm install
+RUN npm ci || npm install
 COPY frontend/ ./
 ENV VITE_API_BASE=""
 RUN npm run build
@@ -25,8 +25,11 @@ COPY docs/ ./docs/
 COPY README.md ./README.md
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
-ENV STORAGE_DIR=/app/data
-ENV PORT=8000
-EXPOSE 8000
+RUN mkdir -p /app/data && chmod -R 777 /app/data
 
-CMD ["sh", "-c", "uvicorn backend.app:app --host 0.0.0.0 --port ${PORT:-8000}"]
+ENV HOME=/tmp
+ENV STORAGE_DIR=/app/data
+ENV PORT=7860
+EXPOSE 7860
+
+CMD ["sh", "-c", "uvicorn backend.app:app --host 0.0.0.0 --port ${PORT:-7860}"]

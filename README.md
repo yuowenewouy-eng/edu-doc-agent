@@ -1,3 +1,14 @@
+---
+title: Astral Lexicon
+emoji: 🌌
+colorFrom: indigo
+colorTo: cyan
+sdk: docker
+app_port: 7860
+pinned: false
+short_description: Precision Lecture Translation, Summary & Traceable Quiz
+---
+
 # Edu-Doc-Agent — 智能教学文档精准转译·总结·分析智能体
 
 > **Competition**: [ILMUcode : Jom Bina Hackathon (`competitions/2`)](https://hackathon.ilmu.ai/competitions/2)  
@@ -9,7 +20,7 @@
 ```text
 edu-doc-agent/
 ├── frontend/               # Role A: React + TypeScript + Vite SPA (Bilingual view, Outline, Quiz, Exports)
-├── backend/                # Role B: FastAPI + Parser (PDF/Word/MD/TXT + Tesseract OCR) + Async Orchestrator + SQLite
+├── backend/                # Role B: FastAPI + Parser (PDF/Word/PPTX/MD/TXT + Tesseract OCR) + Async Orchestrator + SQLite
 ├── model/                  # Role C: Gemini 4 Carbon client + 3 Structured Prompts + Evaluation Harness
 │   ├── prompts/            # translate.md | summarize.md | analyze.md (with prohibitions & few-shot examples)
 │   └── eval/               # Sample lecture + `python -m model.eval` quality gate
