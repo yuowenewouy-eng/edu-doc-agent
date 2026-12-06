@@ -256,7 +256,7 @@ export function App() {
                 <span className="brand-cn">知海星图</span>
               </div>
               <p className="brand-epigraph">
-                浩瀚学海如璀璨银河，吾辈虽如微尘，亦借星光洞见每一行公式与思想。
+                寄微尘于银汉，借星辉以穷理。
               </p>
             </div>
           </div>
