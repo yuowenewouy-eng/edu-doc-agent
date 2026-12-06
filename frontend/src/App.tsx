@@ -6,6 +6,7 @@ import {
   triggerTranslate,
   uploadDocumentWithProgress,
 } from "./api/client";
+import { CelestialAstrolabe } from "./components/CelestialAstrolabe";
 import { CosmicStarfield } from "./components/CosmicStarfield";
 import { MarkdownRenderer } from "./components/MarkdownRenderer";
 import { MOCK_DOCUMENT_DETAIL } from "./mocks/sampleData";
@@ -288,21 +289,33 @@ export function App() {
           </div>
         </header>
 
-        {/* Hero & Upload Observatory */}
-        <section className="glass-observatory upload-observatory" aria-labelledby="observatory-heading">
-          <div className="observatory-header">
-            <div>
-              <span className="eyebrow-tag">GEMINI 4 CARBON · ACADEMIC INTELLIGENCE</span>
-              <h1 id="observatory-heading" className="hero-heading">
-                智能教学文档精准转译 · 凝练总结 · 溯源解析
-              </h1>
-              <p className="hero-desc">
-                专为跨语种精读全英文理工课件打造——100% 守护 LaTeX 数学公式、代码块与学术术语一致性，自动拆解前置知识并生成可回溯原文章节的自测星图。
-              </p>
-            </div>
+        {/* Hero & Upload Observatory with Sacred Celestial Astrolabe */}
+        <section
+          className="glass-observatory upload-observatory aurora-border-box"
+          aria-labelledby="observatory-heading"
+        >
+          <CelestialAstrolabe />
+
+          <div className="observatory-telemetry-strip" aria-hidden="true">
+            <span>DEEP FIELD // RA 17h 45m 40.04s · DEC −29° 00′ 28.1″</span>
+            <span className="telemetry-dot">✦</span>
+            <span>SAGITTARIUS A* GALACTIC CORE · HORIZON SCALE 10²⁶ m</span>
           </div>
 
-          {/* R1 Drag & Drop Portal */}
+          <div className="observatory-hero-center">
+            <span className="eyebrow-tag">GEMINI 4 · CELESTIAL KNOWLEDGE ENGINE</span>
+            <h1 id="observatory-heading" className="hero-heading">
+              仰观无垠星汉 · 洞悉万卷微言
+            </h1>
+            <p className="hero-subtitle-line">
+              智能教学文档精准转译 · 凝练总结 · 讲义大纲与溯源自测
+            </p>
+            <p className="hero-desc">
+              于浩渺书海间锚定每一处形式化真理——100% 原样守护 LaTeX 公式、代码与术语体系，拆解认知前置壁垒，构筑可回溯原文的知识星图。
+            </p>
+          </div>
+
+          {/* R1 Event Horizon Drag & Drop Portal */}
           <div
             className={`starlight-dropzone ${dragActive ? "dropzone-active" : ""}`}
             onDragOver={(e) => {
@@ -334,16 +347,18 @@ export function App() {
                 e.target.value = "";
               }}
             />
-            <div className="dropzone-glyph" aria-hidden="true">
-              ✦
+            <div className="singularity-portal-core" aria-hidden="true">
+              <span className="singularity-halo halo-1" />
+              <span className="singularity-halo halo-2" />
+              <span className="singularity-star">✦</span>
             </div>
             <p className="dropzone-main-text">
               {uploadProgress !== null
-                ? `正在穿越星轨上传与解析文档... ${uploadProgress}%`
-                : "将英文讲义 / 课件拖拽至此，或点击选择本地文档"}
+                ? `正在穿越视界解析卷帙... ${uploadProgress}%`
+                : "将讲义 / 课件投递至视界星门，或点击开启本地卷宗"}
             </p>
             <p className="dropzone-sub-text">
-              支持 PDF（含扫描件自动 OCR） · Word (`.docx`) · Markdown (`.md`) · 纯文本 (`.txt`) ｜ 上限 ≤ 50 MB
+              PDF（含扫描件自动 OCR） · Word (`.docx`) · Markdown (`.md`) · 纯文本 (`.txt`) ｜ 单卷上限 ≤ 50 MB
             </p>
 
             {uploadProgress !== null && (
