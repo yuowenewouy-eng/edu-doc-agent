@@ -1519,8 +1519,193 @@ summary:focus-visible,
   }
 }
 
+/* ==========================================================================
+   Progressive Eye-Opening Cosmic Intro ("睁眸仰观星河")
+   ========================================================================== */
+.celestial-awakening-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.awakening-lid {
+  position: absolute;
+  left: -12vw;
+  width: 124vw;
+  height: 70vh;
+  background: radial-gradient(
+    ellipse 90% 100% at 50% 50%,
+    rgba(2, 4, 13, 0.99) 62%,
+    rgba(4, 7, 20, 0.95) 84%,
+    rgba(6, 10, 26, 0) 100%
+  );
+  will-change: transform, opacity;
+}
+
+.awakening-lid-top {
+  top: -12vh;
+  border-bottom-left-radius: 52% 28%;
+  border-bottom-right-radius: 52% 28%;
+  box-shadow: 0 28px 65px 24px rgba(2, 4, 13, 0.96);
+  animation: eyelidOpenTop 2.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.awakening-lid-bottom {
+  bottom: -12vh;
+  border-top-left-radius: 52% 28%;
+  border-top-right-radius: 52% 28%;
+  box-shadow: 0 -28px 65px 24px rgba(2, 4, 13, 0.96);
+  animation: eyelidOpenBottom 2.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.awakening-horizon-gleam {
+  position: absolute;
+  left: -10vw;
+  right: -10vw;
+  top: 50%;
+  height: 36vh;
+  transform: translateY(-50%) scaleY(0.05);
+  background: radial-gradient(
+    ellipse 60% 50% at 50% 50%,
+    rgba(165, 243, 252, 0.48) 0%,
+    rgba(129, 140, 248, 0.24) 38%,
+    rgba(253, 230, 138, 0.1) 62%,
+    transparent 100%
+  );
+  filter: blur(22px);
+  animation: horizonStarlightSlit 2.2s ease-out forwards;
+}
+
+.awakening-iris-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 72% 62% at 50% 50%,
+    transparent 24%,
+    rgba(2, 4, 13, 0.52) 68%,
+    rgba(2, 4, 13, 0.95) 100%
+  );
+  animation: irisAdaptFade 2.25s ease-out forwards;
+}
+
+.cosmos-container-awakening {
+  animation: crystallineFocusPull 1.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes eyelidOpenTop {
+  0% {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+  10% {
+    transform: translateY(-3%);
+    opacity: 1;
+  }
+  28% {
+    transform: translateY(-24%);
+    opacity: 0.98;
+  }
+  38% {
+    transform: translateY(-16%);
+    opacity: 0.98;
+  }
+  82% {
+    transform: translateY(-118%);
+    opacity: 0.38;
+  }
+  100% {
+    transform: translateY(-132%);
+    opacity: 0;
+  }
+}
+
+@keyframes eyelidOpenBottom {
+  0% {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+  10% {
+    transform: translateY(3%);
+    opacity: 1;
+  }
+  28% {
+    transform: translateY(24%);
+    opacity: 0.98;
+  }
+  38% {
+    transform: translateY(16%);
+    opacity: 0.98;
+  }
+  82% {
+    transform: translateY(118%);
+    opacity: 0.38;
+  }
+  100% {
+    transform: translateY(132%);
+    opacity: 0;
+  }
+}
+
+@keyframes horizonStarlightSlit {
+  0% {
+    opacity: 0;
+    transform: translateY(-50%) scaleY(0.02);
+  }
+  18% {
+    opacity: 0.92;
+    transform: translateY(-50%) scaleY(0.18);
+  }
+  42% {
+    opacity: 0.65;
+    transform: translateY(-50%) scaleY(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-50%) scaleY(2.2);
+  }
+}
+
+@keyframes irisAdaptFade {
+  0%,
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes crystallineFocusPull {
+  0%,
+  8% {
+    filter: blur(14px) brightness(1.42);
+    transform: scale(1.03);
+    opacity: 0.15;
+  }
+  42% {
+    filter: blur(5px) brightness(1.16);
+    transform: scale(1.012);
+    opacity: 0.85;
+  }
+  100% {
+    filter: blur(0px) brightness(1);
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 /* Reduced Motion Compliance (R9) */
 @media (prefers-reduced-motion: reduce) {
+  .celestial-awakening-overlay {
+    display: none !important;
+  }
+  .cosmos-container-awakening {
+    animation: none !important;
+    filter: none !important;
+    transform: none !important;
+  }
   *,
   *::before,
   *::after {

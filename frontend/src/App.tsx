@@ -69,6 +69,9 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [starMotionPaused, setStarMotionPaused] = useState<boolean>(false);
+  const [awakeningActive, setAwakeningActive] = useState<boolean>(() =>
+    typeof window !== "undefined" ? !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches : false,
+  );
   const [checkedObjectives, setCheckedObjectives] = useState<Record<number, boolean>>({});
   const [selectedQuizOption, setSelectedQuizOption] = useState<Record<number, number>>({});
   const [revealedQuiz, setRevealedQuiz] = useState<Record<number, boolean>>({});
@@ -98,6 +101,12 @@ export function App() {
     window.document.documentElement.lang = htmlLangMap[uiLocale];
     window.document.title = t.pageTitle;
   }, [uiLocale, t.pageTitle]);
+
+  useEffect(() => {
+    if (!awakeningActive) return;
+    const timer = window.setTimeout(() => setAwakeningActive(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [awakeningActive]);
 
   function handleUiLocaleChange(val: string) {
     setProverbIdx(0);
@@ -287,7 +296,16 @@ export function App() {
     <div className="cosmos-root">
       <CosmicStarfield paused={starMotionPaused} />
 
-      <div className="cosmos-container">
+      {awakeningActive && !starMotionPaused && (
+        <div className="celestial-awakening-overlay" aria-hidden="true">
+          <div className="awakening-iris-vignette" />
+          <div className="awakening-horizon-gleam" />
+          <div className="awakening-lid awakening-lid-top" />
+          <div className="awakening-lid awakening-lid-bottom" />
+        </div>
+      )}
+
+      <div className={`cosmos-container${awakeningActive && !starMotionPaused ? " cosmos-container-awakening" : ""}`}>
         {/* Top Navigation Bar */}
         <header className="cosmos-topbar">
           <div className="brand-cluster">
