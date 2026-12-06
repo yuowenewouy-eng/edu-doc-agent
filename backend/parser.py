@@ -1,17 +1,25 @@
-"""Document parser supporting Markdown, Plain Text, Word (.docx), and PDF with OCR fallback."""
+"""Document parser supporting Markdown, Plain Text, Word (.docx), and PDF with OCR fallback (Role B)."""
 
 from __future__ import annotations
 
 import io
 import os
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 
 from model.schemas import Document, DocumentMeta, Section
 
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".md", ".markdown", ".txt"}
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+
+_WINDOWS_TESSERACT_CANDIDATES = (
+    Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+    Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+    Path.home() / "AppData" / "Local" / "Programs" / "Tesseract-OCR" / "tesseract.exe",
+)
 
 
 class ParseError(RuntimeError):
@@ -20,6 +28,19 @@ class ParseError(RuntimeError):
         self.code = code
         self.message = message
         self.status_code = status_code
+
+
+def _configure_tesseract_if_needed(pytesseract_mod) -> None:
+    env_cmd = os.environ.get("TESSERACT_CMD", "").strip()
+    if env_cmd and Path(env_cmd).is_file():
+        pytesseract_mod.pytesseract.tesseract_cmd = env_cmd
+        return
+    if shutil.which("tesseract"):
+        return
+    for candidate in _WINDOWS_TESSERACT_CANDIDATES:
+        if candidate.is_file():
+            pytesseract_mod.pytesseract.tesseract_cmd = str(candidate)
+            return
 
 
 def detect_iso_lang(text: str) -> str:
@@ -52,7 +73,9 @@ def split_markdown_into_sections(md_text: str, fallback_title: str) -> tuple[str
         body = "\n".join(current_buf).strip()
         if current_heading or body:
             sec_id = f"sec-{len(sections) + 1}"
-            heading = current_heading or (fallback_title if not sections else f"Section {len(sections) + 1}")
+            heading = current_heading or (
+                fallback_title if not sections else f"Section {len(sections) + 1}"
+            )
             sections.append(
                 Section(
                     id=sec_id,
@@ -90,42 +113,76 @@ def split_markdown_into_sections(md_text: str, fallback_title: str) -> tuple[str
     return doc_title, sections
 
 
-def _parse_docx(raw_bytes: bytes, doc_id: str, assets_dir: Path, fallback_title: str) -> tuple[str, list[Section], int]:
+def _docx_table_to_markdown(table) -> str:
+    rows_data: list[list[str]] = []
+    for row in table.rows:
+        cells = [re.sub(r"\s+", " ", (c.text or "").strip()).replace("|", "\\|") for c in row.cells]
+        if any(cells):
+            rows_data.append(cells)
+    if not rows_data:
+        return ""
+    col_count = max(len(r) for r in rows_data)
+    padded = [r + [""] * (col_count - len(r)) for r in rows_data]
+    header = "| " + " | ".join(padded[0]) + " |"
+    sep = "| " + " | ".join(["---"] * col_count) + " |"
+    body_lines = ["| " + " | ".join(r) + " |" for r in padded[1:]]
+    return "\n".join([header, sep, *body_lines])
+
+
+def _parse_docx(
+    raw_bytes: bytes,
+    doc_id: str,
+    assets_dir: Path,
+    fallback_title: str,
+) -> tuple[str, list[Section], int]:
     try:
         import docx  # type: ignore
+        from docx.oxml.table import CT_Tbl  # type: ignore
+        from docx.oxml.text.paragraph import CT_P  # type: ignore
+        from docx.table import Table  # type: ignore
+        from docx.text.paragraph import Paragraph  # type: ignore
     except ImportError as exc:
         raise ParseError("MISSING_DEPENDENCY", "python-docx is required to parse .docx files.", 500) from exc
 
     document = docx.Document(io.BytesIO(raw_bytes))
-    assets_dir.mkdir(parents=True, exist_ok=True)
     md_lines: list[str] = []
 
-    # Extract embedded images from relationships if present
-    img_idx = 0
+    # Extract embedded images from relationships
+    saved_assets: list[str] = []
     for rel in document.part.rels.values():
-        if "image" in rel.target_ref:
-            img_idx += 1
+        if "image" in getattr(rel, "target_ref", ""):
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            idx = len(saved_assets) + 1
             ext = Path(rel.target_ref).suffix or ".png"
-            asset_name = f"docx_img_{img_idx}{ext}"
+            asset_name = f"docx_img_{idx}{ext}"
             (assets_dir / asset_name).write_bytes(rel.target_part.blob)
+            saved_assets.append(asset_name)
 
-    for para in document.paragraphs:
-        txt = para.text.strip()
-        if not txt:
-            continue
-        style_name = (para.style.name if para.style else "").lower()
-        if style_name.startswith("heading"):
-            digits = re.findall(r"\d+", style_name)
-            lvl = min(6, max(1, int(digits[0]))) if digits else 1
-            md_lines.append(f"{'#' * lvl} {txt}")
-        else:
-            md_lines.append(txt)
-        md_lines.append("")
+    # Iterate paragraphs and tables in exact document body order
+    for child in document.element.body.iterchildren():
+        if isinstance(child, CT_P):
+            para = Paragraph(child, document)
+            txt = para.text.strip()
+            if not txt:
+                continue
+            style_name = (para.style.name if para.style else "").lower()
+            if style_name.startswith("heading"):
+                digits = re.findall(r"\d+", style_name)
+                lvl = min(6, max(1, int(digits[0]))) if digits else 1
+                md_lines.append(f"{'#' * lvl} {txt}")
+            elif style_name == "title":
+                md_lines.append(f"# {txt}")
+            else:
+                md_lines.append(txt)
+            md_lines.append("")
+        elif isinstance(child, CT_Tbl):
+            tbl_md = _docx_table_to_markdown(Table(child, document))
+            if tbl_md:
+                md_lines.append(tbl_md)
+                md_lines.append("")
 
-    for idx in range(1, img_idx + 1):
-        matches = list(assets_dir.glob(f"docx_img_{idx}.*"))
-        if matches:
-            md_lines.append(f"![figure-{idx}](/api/documents/{doc_id}/assets/{matches[0].name})")
+    for idx, asset_name in enumerate(saved_assets, start=1):
+        md_lines.append(f"![figure-{idx}](/api/documents/{doc_id}/assets/{asset_name})")
 
     full_md = "\n".join(md_lines).strip()
     if not full_md:
@@ -134,89 +191,144 @@ def _parse_docx(raw_bytes: bytes, doc_id: str, assets_dir: Path, fallback_title:
     return title, sections, 1
 
 
-def _parse_pdf(raw_bytes: bytes, doc_id: str, assets_dir: Path, fallback_title: str) -> tuple[str, list[Section], bool, int]:
-    try:
-        import fitz  # PyMuPDF  # type: ignore
-    except ImportError as exc:
-        raise ParseError("MISSING_DEPENDENCY", "PyMuPDF is required to parse .pdf files.", 500) from exc
+def _extract_pdf_structured_markdown(pdf, doc_id: str, assets_dir: Path) -> tuple[str, int]:
+    """Extract Markdown with font-size-aware headings and embedded image links from text-layer PDF."""
+    font_sizes: list[float] = []
+    for page in pdf:
+        blocks = page.get_text("dict").get("blocks", [])
+        for b in blocks:
+            for line in b.get("lines", []):
+                for span in line.get("spans", []):
+                    txt = (span.get("text") or "").strip()
+                    if txt:
+                        # Weight by character length so body paragraphs dominate over short headings
+                        font_sizes.extend([float(span.get("size", 11.0))] * min(len(txt), 200))
 
-    pdf = fitz.open(stream=raw_bytes, filetype="pdf")
-    page_count = len(pdf)
-    if page_count == 0:
-        raise ParseError("EMPTY_DOCUMENT_TEXT", "Uploaded PDF has 0 pages.", 422)
-
-    assets_dir.mkdir(parents=True, exist_ok=True)
-    page_texts: list[str] = []
-    total_chars = 0
+    body_size = median(font_sizes) if font_sizes else 11.0
+    md_chunks: list[str] = []
+    total_visible_chars = 0
     img_counter = 0
 
     for pno, page in enumerate(pdf, start=1):
-        txt = (page.get_text("text") or "").strip()
-        total_chars += len(re.sub(r"\s+", "", txt))
-        img_refs: list[str] = []
+        blocks = page.get_text("dict").get("blocks", [])
+        page_lines: list[str] = []
+        for b in blocks:
+            if b.get("type") != 0:
+                continue
+            for line in b.get("lines", []):
+                spans = line.get("spans", [])
+                line_txt = "".join(s.get("text", "") for s in spans).strip()
+                if not line_txt:
+                    continue
+                total_visible_chars += len(re.sub(r"\s+", "", line_txt))
+                max_sz = max((float(s.get("size", body_size)) for s in spans), default=body_size)
+                if len(line_txt) <= 120 and max_sz >= body_size * 1.35 and not line_txt.startswith("#"):
+                    page_lines.append(f"# {line_txt}")
+                elif len(line_txt) <= 120 and max_sz >= body_size * 1.18 and not line_txt.startswith("#"):
+                    page_lines.append(f"## {line_txt}")
+                else:
+                    page_lines.append(line_txt)
+
         for img_info in page.get_images(full=True):
             xref = img_info[0]
             base_img = pdf.extract_image(xref)
             if base_img and base_img.get("image"):
+                assets_dir.mkdir(parents=True, exist_ok=True)
                 img_counter += 1
                 ext = f".{base_img.get('ext', 'png')}"
                 asset_name = f"page{pno}_img{img_counter}{ext}"
                 (assets_dir / asset_name).write_bytes(base_img["image"])
-                img_refs.append(f"![page-{pno}-img-{img_counter}](/api/documents/{doc_id}/assets/{asset_name})")
-        combined_page = "\n\n".join(part for part in [txt, *img_refs] if part)
-        page_texts.append((pno, combined_page))
+                page_lines.append(
+                    f"![page-{pno}-img-{img_counter}](/api/documents/{doc_id}/assets/{asset_name})"
+                )
 
-    ocr_used = False
-    avg_chars = total_chars / max(1, page_count)
-    if avg_chars < 30:
-        max_ocr_pages = int(os.environ.get("OCR_MAX_PAGES", "30"))
-        if page_count > max_ocr_pages:
-            raise ParseError(
-                "OCR_PAGE_LIMIT_EXCEEDED",
-                f"Scanned PDF has {page_count} pages, exceeding OCR_MAX_PAGES={max_ocr_pages}.",
-                413,
-            )
+        if page_lines:
+            md_chunks.append("\n\n".join(page_lines))
+
+    return "\n\n".join(md_chunks), total_visible_chars
+
+
+def _parse_pdf(
+    raw_bytes: bytes,
+    doc_id: str,
+    assets_dir: Path,
+    fallback_title: str,
+) -> tuple[str, list[Section], bool, int]:
+    try:
+        import pymupdf as fitz  # type: ignore
+    except ImportError:
         try:
-            import pytesseract  # type: ignore
-            from PIL import Image  # type: ignore
+            import fitz  # type: ignore
         except ImportError as exc:
-            raise ParseError(
-                "OCR_UNAVAILABLE",
-                "Scanned PDF detected but pytesseract/Pillow is not installed.",
-                422,
-            ) from exc
+            raise ParseError("MISSING_DEPENDENCY", "PyMuPDF is required to parse .pdf files.", 500) from exc
 
-        ocr_pages: list[tuple[int, str]] = []
-        ocr_chars = 0
-        for pno, page in enumerate(pdf, start=1):
-            pix = page.get_pixmap(dpi=200)
-            pil_img = Image.open(io.BytesIO(pix.tobytes("png")))
-            try:
-                ocr_txt = (pytesseract.image_to_string(pil_img) or "").strip()
-            except Exception as exc:
-                raise ParseError("OCR_ENGINE_ERROR", f"Tesseract OCR failed on page {pno}: {exc}", 422) from exc
-            ocr_chars += len(re.sub(r"\s+", "", ocr_txt))
-            ocr_pages.append((pno, ocr_txt))
+    try:
+        pdf = fitz.open(stream=raw_bytes, filetype="pdf")
+    except Exception as exc:
+        raise ParseError("CORRUPT_PDF", f"Failed to open PDF stream: {exc}", 422) from exc
 
-        if ocr_chars == 0:
-            raise ParseError("EMPTY_DOCUMENT_TEXT", "Scanned PDF/image contains no recognizable text.", 422)
-        ocr_used = True
-        page_texts = ocr_pages
+    page_count = len(pdf)
+    if page_count == 0:
+        raise ParseError("EMPTY_DOCUMENT_TEXT", "Uploaded PDF has 0 pages.", 422)
 
-    sections = [
-        Section(
-            id=f"sec-{idx}",
-            level=1,
-            heading=f"Page {pno}",
-            content_md=content or f"(Page {pno})",
+    structured_md, total_chars = _extract_pdf_structured_markdown(pdf, doc_id, assets_dir)
+    avg_chars = total_chars / max(1, page_count)
+
+    if avg_chars >= 30:
+        title, sections = split_markdown_into_sections(structured_md, fallback_title)
+        return title, sections, False, page_count
+
+    # Scanned / image-only PDF branch -> OCR
+    max_ocr_pages = int(os.environ.get("OCR_MAX_PAGES", "30"))
+    if page_count > max_ocr_pages:
+        raise ParseError(
+            "OCR_PAGE_LIMIT_EXCEEDED",
+            f"Scanned PDF has {page_count} pages, exceeding OCR_MAX_PAGES={max_ocr_pages}.",
+            413,
         )
-        for idx, (pno, content) in enumerate(page_texts, start=1)
-        if content.strip()
-    ]
-    if not sections:
-        raise ParseError("EMPTY_DOCUMENT_TEXT", "No readable content extracted from PDF.", 422)
 
-    return fallback_title, sections, ocr_used, page_count
+    try:
+        import pytesseract  # type: ignore
+        from PIL import Image  # type: ignore
+    except ImportError as exc:
+        raise ParseError(
+            "OCR_UNAVAILABLE",
+            "Scanned PDF detected but pytesseract/Pillow is not installed.",
+            422,
+        ) from exc
+
+    _configure_tesseract_if_needed(pytesseract)
+
+    ocr_sections: list[Section] = []
+    ocr_chars = 0
+    for pno, page in enumerate(pdf, start=1):
+        pix = page.get_pixmap(dpi=200)
+        pil_img = Image.open(io.BytesIO(pix.tobytes("png")))
+        try:
+            ocr_txt = (pytesseract.image_to_string(pil_img) or "").strip()
+        except Exception as exc:
+            raise ParseError("OCR_ENGINE_ERROR", f"Tesseract OCR failed on page {pno}: {exc}", 422) from exc
+
+        visible = re.sub(r"\s+", "", ocr_txt)
+        ocr_chars += len(visible)
+        if visible:
+            ocr_sections.append(
+                Section(
+                    id=f"sec-{len(ocr_sections) + 1}",
+                    level=1,
+                    heading=f"Page {pno} (OCR)",
+                    content_md=ocr_txt,
+                )
+            )
+
+    if ocr_chars == 0 or not ocr_sections:
+        raise ParseError(
+            "EMPTY_DOCUMENT_TEXT",
+            "Scanned PDF/image contains no recognizable text.",
+            422,
+        )
+
+    return fallback_title, ocr_sections, True, page_count
 
 
 def parse_uploaded_file(
@@ -251,6 +363,8 @@ def parse_uploaded_file(
             text = raw_bytes.decode("utf-8")
         except UnicodeDecodeError:
             text = raw_bytes.decode("utf-8", errors="replace")
+        if not text.strip():
+            raise ParseError("EMPTY_DOCUMENT_TEXT", "Uploaded text document contains only whitespace.", 422)
         title, sections = split_markdown_into_sections(text, fallback_title)
     elif ext == ".docx":
         title, sections, page_count = _parse_docx(raw_bytes, doc_id, assets_dir, fallback_title)

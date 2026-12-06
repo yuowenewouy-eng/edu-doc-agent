@@ -115,7 +115,7 @@ def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
             raise ApiException("DOCUMENT_NOT_FOUND", f"Document '{doc_id}' does not exist.", 404)
         return record
 
-    @app.get("/api/documents/{doc_id}/assets/{asset_name}")
+    @app.get("/api/documents/{doc_id}/assets/{asset_name:path}")
     async def get_document_asset(doc_id: str, asset_name: str):
         if ".." in doc_id or "/" in doc_id or "\\" in doc_id:
             raise ApiException("INVALID_PATH", "Invalid document identifier.", 400)
@@ -313,6 +313,8 @@ def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str):
+            if full_path == "api" or full_path.startswith("api/"):
+                raise ApiException("ENDPOINT_NOT_FOUND", f"API endpoint '/{full_path}' not found.", 404)
             candidate = (FRONTEND_DIST / full_path).resolve()
             if FRONTEND_DIST.resolve() in candidate.parents and candidate.is_file():
                 return FileResponse(candidate)
