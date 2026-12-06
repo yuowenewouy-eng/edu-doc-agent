@@ -5,6 +5,8 @@ import { API_BASE } from "../api/client";
 
 interface MarkdownRendererProps {
   markdown: string;
+  copyLabel?: string;
+  copiedLabel?: string;
 }
 
 function renderKatexSafe(tex: string, displayMode: boolean): string {
@@ -103,7 +105,17 @@ function renderInlineNodes(text: string): ReactNode[] {
   return nodes;
 }
 
-function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
+function CodeBlockCard({
+  lang,
+  code,
+  copyLabel = "复制代码",
+  copiedLabel = "已复制",
+}: {
+  lang: string;
+  code: string;
+  copyLabel?: string;
+  copiedLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   return (
@@ -119,7 +131,7 @@ function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
             window.setTimeout(() => setCopied(false), 1500);
           }}
         >
-          {copied ? "已复制" : "复制代码"}
+          {copied ? copiedLabel : copyLabel}
         </button>
       </div>
       <pre className="code-pre">
@@ -132,7 +144,11 @@ function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
 /**
  * Academic Markdown renderer preserving LaTeX formulas, code blocks, tables, images, and citations.
  */
-export function MarkdownRenderer({ markdown }: MarkdownRendererProps) {
+export function MarkdownRenderer({
+  markdown,
+  copyLabel,
+  copiedLabel,
+}: MarkdownRendererProps) {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -157,7 +173,15 @@ export function MarkdownRenderer({ markdown }: MarkdownRendererProps) {
       }
       if (i < lines.length) i += 1;
       blockKey += 1;
-      blocks.push(<CodeBlockCard key={blockKey} lang={lang} code={buf.join("\n")} />);
+      blocks.push(
+        <CodeBlockCard
+          key={blockKey}
+          lang={lang}
+          code={buf.join("\n")}
+          copyLabel={copyLabel}
+          copiedLabel={copiedLabel}
+        />,
+      );
       continue;
     }
 

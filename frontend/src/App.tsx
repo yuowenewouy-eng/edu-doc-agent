@@ -9,8 +9,16 @@ import {
 import { CelestialAstrolabe } from "./components/CelestialAstrolabe";
 import { CosmicStarfield } from "./components/CosmicStarfield";
 import { MarkdownRenderer } from "./components/MarkdownRenderer";
+import {
+  MESSAGES,
+  UI_LOCALE_OPTIONS,
+  defaultTargetLangsForLocale,
+  detectInitialLocale,
+  persistUserLocale,
+  type UiLocale,
+} from "./i18n/locales";
 import { MOCK_DOCUMENT_DETAIL } from "./mocks/sampleData";
-import type { DocumentDetailResponse, Section, TaskStatus } from "./types/contract";
+import type { DocumentDetailResponse, Section } from "./types/contract";
 import {
   exportAnalysisDocx,
   exportAnalysisMd,
@@ -37,20 +45,21 @@ const PRESET_LANGS: { code: string; label: string }[] = [
   { code: "ar", label: "العربية (ar)" },
 ];
 
-const STATUS_LABELS: Record<TaskStatus, string> = {
-  pending: "待启动",
-  running: "星轨演算中",
-  done: "已完成",
-  failed: "异常待重试",
-};
-
 export function App() {
+  const [initialLocaleInfo] = useState(() => detectInitialLocale());
+  const [uiLocale, setUiLocale] = useState<UiLocale>(initialLocaleInfo.locale);
+  const [isAutoLocale, setIsAutoLocale] = useState<boolean>(initialLocaleInfo.autoDetected);
+
   const [detail, setDetail] = useState<DocumentDetailResponse | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("translation");
   const [bilingualView, setBilingualView] = useState<boolean>(true);
-  const [selectedLangs, setSelectedLangs] = useState<string[]>(["zh"]);
+  const [selectedLangs, setSelectedLangs] = useState<string[]>(() =>
+    defaultTargetLangsForLocale(initialLocaleInfo.locale),
+  );
   const [customLangInput, setCustomLangInput] = useState<string>("");
-  const [viewingLang, setViewingLang] = useState<string>("zh");
+  const [viewingLang, setViewingLang] = useState<string>(() =>
+    initialLocaleInfo.locale === "ms" ? "ms" : "zh",
+  );
   const [glossaryFilter, setGlossaryFilter] = useState<string>("");
   const [termFilter, setTermFilter] = useState<string>("");
 
@@ -72,16 +81,49 @@ export function App() {
     analysis: null,
   });
 
+  const t = MESSAGES[uiLocale];
   const docId = detail?.document.id ?? null;
+
+  // Sync <html lang="..."> and document.title with active UI locale
+  useEffect(() => {
+    const htmlLangMap: Record<UiLocale, string> = {
+      zh: "zh-CN",
+      en: "en",
+      ms: "ms-MY",
+      ja: "ja",
+      ko: "ko",
+    };
+    window.document.documentElement.lang = htmlLangMap[uiLocale];
+    window.document.title = t.pageTitle;
+  }, [uiLocale, t.pageTitle]);
+
+  function handleUiLocaleChange(val: string) {
+    if (val === "auto") {
+      persistUserLocale(null);
+      const redetected = detectInitialLocale();
+      setUiLocale(redetected.locale);
+      setIsAutoLocale(true);
+      setSelectedLangs(defaultTargetLangsForLocale(redetected.locale));
+      return;
+    }
+    const next = val as UiLocale;
+    setUiLocale(next);
+    setIsAutoLocale(false);
+    persistUserLocale(next);
+    setSelectedLangs(defaultTargetLangsForLocale(next));
+    if (next === "ms" || next === "zh") {
+      setViewingLang(next);
+    }
+  }
 
   // Poll backend while any task is in `running` state
   useEffect(() => {
     if (!docId || docId === MOCK_DOCUMENT_DETAIL.document.id) return;
-    const t = detail?.tasks;
+    const tasks = detail?.tasks;
     const anyRunning =
-      t?.translation.status === "running" ||
-      t?.summary.status === "running" ||
-      t?.analysis.status === "running";
+      tasks?.translation.status === "running" ||
+      tasks?.summary.status === "running" ||
+      tasks?.analysis.status === "running";
     if (!anyRunning) return;
 
     const timer = window.setInterval(async () => {
@@ -118,7 +160,7 @@ export function App() {
   function handleAddCustomLang() {
     const clean = customLangInput.trim().toLowerCase();
     if (!/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(clean)) {
-      setErrorMsg("请输入合法的 ISO 639-1 语言代码（例如：zh、ms、vi、th、pt）。");
+      setErrorMsg(t.invalidIsoLangError);
       return;
     }
     setErrorMsg(null);
@@ -139,7 +181,7 @@ export function App() {
 
     try {
       const up = await uploadDocumentWithProgress(file, (pct) => setUploadProgress(pct));
-      const helperLang = selectedLangs[0] || "zh";
+      const helperLang = uiLocale === "en" ? selectedLangs[0] || "en" : uiLocale;
       await Promise.all([
         triggerTranslate(up.id, selectedLangs),
         triggerSummarize(up.id),
@@ -161,12 +203,13 @@ export function App() {
     setErrorMsg(null);
     try {
       const id = detail.document.id;
+      const helperLang = uiLocale === "en" ? selectedLangs[0] || "en" : uiLocale;
       if (task === "translation") {
         await triggerTranslate(id, selectedLangs, force);
       } else if (task === "summary") {
         await triggerSummarize(id, force);
       } else {
-        await triggerAnalyze(id, selectedLangs[0] || "zh", force);
+        await triggerAnalyze(id, helperLang, force);
       }
       const fresh = await getDocumentDetail(id);
       setDetail(fresh);
@@ -254,23 +297,45 @@ export function App() {
               <div className="brand-title-row">
                 <span className="brand-title">ASTRAL LEXICON</span>
                 <span className="brand-divider">·</span>
-                <span className="brand-cn">知海星图</span>
+                <span className="brand-cn">{t.brandCnSubtitle}</span>
               </div>
-              <p className="brand-epigraph">
-                寄微尘于银汉，借星辉以穷理。
-              </p>
+              <p className="brand-epigraph">{t.epigraph}</p>
             </div>
           </div>
 
           <div className="topbar-actions">
+            {/* Auto Browser/OS UI Language Selector */}
+            <div className="locale-selector-pod" title={isAutoLocale ? t.autoMatchedHint : t.uiLangLabel}>
+              <span className="locale-globe" aria-hidden="true">
+                🌐
+              </span>
+              <label htmlFor="ui-locale-select" className="sr-only">
+                {t.uiLangLabel}
+              </label>
+              <select
+                id="ui-locale-select"
+                className="cosmos-locale-select"
+                value={uiLocale}
+                onChange={(e) => handleUiLocaleChange(e.target.value)}
+              >
+                {UI_LOCALE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.nativeLabel}
+                    {isAutoLocale && opt.code === uiLocale ? " (Auto)" : ""}
+                  </option>
+                ))}
+                {!isAutoLocale && <option value="auto">↻ Auto ({initialLocaleInfo.rawBrowserLang})</option>}
+              </select>
+            </div>
+
             <button
               type="button"
               className="cosmos-btn ghost-btn"
               aria-pressed={starMotionPaused}
               onClick={() => setStarMotionPaused((p) => !p)}
-              title="切换星空流动动画（无障碍动效控制）"
+              title={t.motionToggleTitle}
             >
-              {starMotionPaused ? "✦ 唤醒流动银河" : "✧ 静止深空星幕"}
+              {starMotionPaused ? t.resumeGalaxyBtn : t.pauseGalaxyBtn}
             </button>
             <button
               type="button"
@@ -281,10 +346,10 @@ export function App() {
                 setRevealedQuiz({});
                 setCheckedObjectives({});
                 setDetail(MOCK_DOCUMENT_DETAIL);
-                setViewingLang("zh");
+                setViewingLang(uiLocale === "ms" ? "ms" : "zh");
               }}
             >
-              ★ 载入星河示范讲义
+              {t.loadSampleBtn}
             </button>
           </div>
         </header>
@@ -303,16 +368,12 @@ export function App() {
           </div>
 
           <div className="observatory-hero-center">
-            <span className="eyebrow-tag">GEMINI 4 · CELESTIAL KNOWLEDGE ENGINE</span>
+            <span className="eyebrow-tag">{t.heroEyebrow}</span>
             <h1 id="observatory-heading" className="hero-heading">
-              仰观无垠星汉 · 洞悉万卷微言
+              {t.heroHeading}
             </h1>
-            <p className="hero-subtitle-line">
-              智能教学文档精准转译 · 凝练总结 · 讲义大纲与溯源自测
-            </p>
-            <p className="hero-desc">
-              于浩渺书海间锚定每一处形式化真理——100% 原样守护 LaTeX 公式、代码与术语体系，拆解认知前置壁垒，构筑可回溯原文的知识星图。
-            </p>
+            <p className="hero-subtitle-line">{t.heroSubtitle}</p>
+            <p className="hero-desc">{t.heroDesc}</p>
           </div>
 
           {/* R1 Event Horizon Drag & Drop Portal */}
@@ -326,7 +387,7 @@ export function App() {
             onDrop={handleDrop}
             role="button"
             tabIndex={0}
-            aria-label="拖拽或点击上传教学文档（支持 PDF、Word .docx、Markdown、TXT，单文件不超过 50MB）"
+            aria-label={t.dropzoneAria}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
@@ -353,13 +414,9 @@ export function App() {
               <span className="singularity-star">✦</span>
             </div>
             <p className="dropzone-main-text">
-              {uploadProgress !== null
-                ? `正在穿越视界解析卷帙... ${uploadProgress}%`
-                : "将讲义 / 课件投递至视界星门，或点击开启本地卷宗"}
+              {uploadProgress !== null ? t.dropzoneUploading(uploadProgress) : t.dropzoneIdle}
             </p>
-            <p className="dropzone-sub-text">
-              PDF（含扫描件自动 OCR） · Word (`.docx`) · Markdown (`.md`) · 纯文本 (`.txt`) ｜ 单卷上限 ≤ 50 MB
-            </p>
+            <p className="dropzone-sub-text">{t.dropzoneSub}</p>
 
             {uploadProgress !== null && (
               <div
@@ -377,19 +434,19 @@ export function App() {
           {/* R2 Multi-Language Selector */}
           <div className="lang-constellation">
             <div className="lang-header-row">
-              <span className="section-label">转译目标语种（多选，支持任意 ISO 639-1 代码）：</span>
+              <span className="section-label">{t.targetLangLabel}</span>
               {detail && detail.document.id !== MOCK_DOCUMENT_DETAIL.document.id && (
                 <button
                   type="button"
                   className="cosmos-btn mini-accent-btn"
                   onClick={() => void handleRetryTask("translation", false)}
                 >
-                  ✦ 对已选语种执行增量转译
+                  {t.incrementalTranslateBtn}
                 </button>
               )}
             </div>
 
-            <div className="lang-chips-wrap" role="group" aria-label="目标语种多选">
+            <div className="lang-chips-wrap" role="group" aria-label={t.targetLangLabel}>
               {PRESET_LANGS.map((item) => {
                 const active = selectedLangs.includes(item.code);
                 return (
@@ -416,18 +473,18 @@ export function App() {
                     className="lang-chip lang-chip-selected"
                     onClick={() => toggleTargetLang(customCode)}
                   >
-                    ✦ 自定义 ({customCode})
+                    {t.customLangTag(customCode)}
                   </button>
                 ))}
 
               <div className="custom-lang-adder">
                 <label htmlFor="iso-lang-input" className="sr-only">
-                  输入自定义 ISO 639-1 语种代码
+                  {t.customLangPlaceholder}
                 </label>
                 <input
                   id="iso-lang-input"
                   type="text"
-                  placeholder="其他语种如 vi / th"
+                  placeholder={t.customLangPlaceholder}
                   value={customLangInput}
                   maxLength={8}
                   onChange={(e) => setCustomLangInput(e.target.value)}
@@ -439,7 +496,7 @@ export function App() {
                   }}
                 />
                 <button type="button" className="cosmos-btn ghost-mini-btn" onClick={handleAddCustomLang}>
-                  + 添加
+                  {t.addBtn}
                 </button>
               </div>
             </div>
@@ -448,15 +505,15 @@ export function App() {
           {errorMsg && (
             <div className="cosmos-alert" role="alert">
               <div>
-                <strong>⚠ 星际链路提示：</strong> {errorMsg}
+                <strong>{t.alertPrefix}</strong> {errorMsg}
               </div>
               <button
                 type="button"
                 className="ghost-mini-btn"
                 onClick={() => setErrorMsg(null)}
-                aria-label="关闭错误提示"
+                aria-label={t.closeBtn}
               >
-                关闭
+                {t.closeBtn}
               </button>
             </div>
           )}
@@ -470,14 +527,20 @@ export function App() {
               <div className="telemetry-main">
                 <h2 className="doc-title-heading">{detail.document.title}</h2>
                 <div className="telemetry-badges">
-                  <span className="star-badge">文件：{detail.document.meta.filename}</span>
-                  <span className="star-badge">源语种：{detail.document.source_lang.toUpperCase()}</span>
-                  <span className="star-badge">章节数：{detail.document.sections.length} 节</span>
+                  <span className="star-badge">
+                    {t.metaFile}
+                    {detail.document.meta.filename}
+                  </span>
+                  <span className="star-badge">
+                    {t.metaSourceLang}
+                    {detail.document.source_lang.toUpperCase()}
+                  </span>
+                  <span className="star-badge">{t.metaSections(detail.document.sections.length)}</span>
                   {detail.document.meta.page_count && (
-                    <span className="star-badge">页数：{detail.document.meta.page_count} 页</span>
+                    <span className="star-badge">{t.metaPages(detail.document.meta.page_count)}</span>
                   )}
                   {detail.document.meta.ocr_used && (
-                    <span className="star-badge ocr-badge">✦ OCR 扫描件识别已启用</span>
+                    <span className="star-badge ocr-badge">{t.metaOcrUsed}</span>
                   )}
                 </div>
               </div>
@@ -487,50 +550,52 @@ export function App() {
             <div
               className="cosmos-tablist"
               role="tablist"
-              aria-label="教学文档智能处理结果视图"
+              aria-label="Document Views"
               onKeyDown={handleTabKeyDown}
             >
               {(
                 [
                   {
                     key: "translation" as TabKey,
-                    title: "星轨精准转译",
+                    title: t.tabTranslation,
                     status: detail.tasks.translation.status,
                     progress: detail.tasks.translation.progress,
                   },
                   {
                     key: "summary" as TabKey,
-                    title: "星核凝练总结",
+                    title: t.tabSummary,
                     status: detail.tasks.summary.status,
                     progress: detail.tasks.summary.progress,
                   },
                   {
                     key: "analysis" as TabKey,
-                    title: "深空解析 · 大纲与自测",
+                    title: t.tabAnalysis,
                     status: detail.tasks.analysis.status,
                     progress: detail.tasks.analysis.progress,
                   },
                 ] as const
-              ).map((t) => {
-                const selected = activeTab === t.key;
+              ).map((tab) => {
+                const selected = activeTab === tab.key;
                 return (
                   <button
-                    key={t.key}
+                    key={tab.key}
                     ref={(el) => {
-                      tabRefs.current[t.key] = el;
+                      tabRefs.current[tab.key] = el;
                     }}
-                    id={`tab-${t.key}`}
+                    id={`tab-${tab.key}`}
                     role="tab"
                     type="button"
                     tabIndex={selected ? 0 : -1}
                     aria-selected={selected}
-                    aria-controls={`panel-${t.key}`}
+                    aria-controls={`panel-${tab.key}`}
                     className={`cosmos-tab ${selected ? "cosmos-tab-active" : ""}`}
-                    onClick={() => setActiveTab(t.key)}
+                    onClick={() => setActiveTab(tab.key)}
                   >
-                    <span className="tab-name">{t.title}</span>
-                    <span className={`status-pill status-${t.status}`}>
-                      {t.status === "running" && t.progress ? t.progress : STATUS_LABELS[t.status]}
+                    <span className="tab-name">{tab.title}</span>
+                    <span className={`status-pill status-${tab.status}`}>
+                      {tab.status === "running" && tab.progress
+                        ? tab.progress
+                        : t.statusLabels[tab.status]}
                     </span>
                   </button>
                 );
@@ -550,7 +615,7 @@ export function App() {
                 <div className="panel-toolbar">
                   <div className="toolbar-group">
                     {trTask?.data?.items && trTask.data.items.length > 0 && (
-                      <div className="lang-switcher" role="group" aria-label="切换已生成目标语言">
+                      <div className="lang-switcher" role="group" aria-label="Target Language Switcher">
                         {trTask.data.items.map((it) => (
                           <button
                             key={it.lang}
@@ -558,7 +623,8 @@ export function App() {
                             className={`pill-switch ${viewingLang === it.lang ? "pill-switch-active" : ""}`}
                             onClick={() => setViewingLang(it.lang)}
                           >
-                            译文：{it.lang.toUpperCase()}
+                            {t.translationBadgePrefix}
+                            {it.lang.toUpperCase()}
                           </button>
                         ))}
                       </div>
@@ -570,7 +636,7 @@ export function App() {
                       aria-pressed={bilingualView}
                       onClick={() => setBilingualView((v) => !v)}
                     >
-                      {bilingualView ? "⇄ 切换为：沉浸单栏译文" : "⇄ 切换为：原文 / 译文双栏对照"}
+                      {bilingualView ? t.switchToSingleCol : t.switchToBilingual}
                     </button>
                   </div>
 
@@ -581,14 +647,14 @@ export function App() {
                         className="cosmos-btn export-btn"
                         onClick={() => exportTranslationMd(detail.document, activeTrItem)}
                       >
-                        ↓ 导出译文 (.md)
+                        {t.exportTransMd}
                       </button>
                       <button
                         type="button"
                         className="cosmos-btn export-btn"
                         onClick={() => void exportTranslationDocx(detail.document, activeTrItem)}
                       >
-                        ↓ 导出译文 (.docx)
+                        {t.exportTransDocx}
                       </button>
                       <button
                         type="button"
@@ -601,7 +667,7 @@ export function App() {
                           )
                         }
                       >
-                        ↓ 导出术语表 (.csv)
+                        {t.exportGlossaryCsv}
                       </button>
                     </div>
                   )}
@@ -610,21 +676,21 @@ export function App() {
                 {trTask?.status === "running" && (
                   <div className="orbital-loading">
                     <div className="spinner-orbit" aria-hidden="true" />
-                    <p>正在沿星轨逐节精准转译并校验公式完整性（{trTask.progress ?? "处理中"}）...</p>
+                    <p>{t.transRunningMsg(trTask.progress ?? "...")}</p>
                   </div>
                 )}
 
                 {trTask?.status === "failed" && (
                   <div className="cosmos-alert" role="alert">
                     <div>
-                      <strong>转译任务未完成：</strong> {trTask.error?.message ?? "未知异常"}
+                      <strong>{t.transFailedPrefix}</strong> {trTask.error?.message ?? "Error"}
                     </div>
                     <button
                       type="button"
                       className="cosmos-btn nebula-btn"
                       onClick={() => void handleRetryTask("translation", true)}
                     >
-                      ↻ 立即重试转译
+                      {t.retryTransBtn}
                     </button>
                   </div>
                 )}
@@ -643,21 +709,31 @@ export function App() {
                             {bilingualView && (
                               <article className="nebula-card source-pane">
                                 <header className="pane-header">
-                                  <span className="sec-anchor-tag">{origSec.id} · 原文</span>
+                                  <span className="sec-anchor-tag">
+                                    {origSec.id} · {t.sourceTag}
+                                  </span>
                                   <h3 className="pane-heading">{origSec.heading}</h3>
                                 </header>
-                                <MarkdownRenderer markdown={origSec.content_md} />
+                                <MarkdownRenderer
+                                  markdown={origSec.content_md}
+                                  copyLabel={t.copyCodeBtn}
+                                  copiedLabel={t.copiedCodeBtn}
+                                />
                               </article>
                             )}
 
                             <article className="nebula-card target-pane">
                               <header className="pane-header">
                                 <span className="sec-anchor-tag accent-tag">
-                                  {origSec.id} · {activeTrItem.lang.toUpperCase()} 精准译文
+                                  {origSec.id} · {activeTrItem.lang.toUpperCase()} {t.targetTagSuffix}
                                 </span>
                                 <h3 className="pane-heading">{transSec?.heading ?? origSec.heading}</h3>
                               </header>
-                              <MarkdownRenderer markdown={transSec?.content_md ?? ""} />
+                              <MarkdownRenderer
+                                markdown={transSec?.content_md ?? ""}
+                                copyLabel={t.copyCodeBtn}
+                                copiedLabel={t.copiedCodeBtn}
+                              />
                             </article>
                           </div>
                         );
@@ -668,11 +744,11 @@ export function App() {
                     {activeTrItem.glossary.length > 0 && (
                       <div className="nebula-card glossary-panel">
                         <div className="subpanel-header">
-                          <h3>✦ 本语种全文锁定术语表（Glossary · 同词同译）</h3>
+                          <h3>{t.glossaryHeading}</h3>
                           <input
                             type="search"
-                            placeholder="搜索原文或译名..."
-                            aria-label="搜索转译术语表"
+                            placeholder={t.glossarySearchPlaceholder}
+                            aria-label={t.glossarySearchPlaceholder}
                             value={glossaryFilter}
                             onChange={(e) => setGlossaryFilter(e.target.value)}
                           />
@@ -710,7 +786,7 @@ export function App() {
                       className="cosmos-btn ghost-btn"
                       onClick={() => setAllSummaryOpen((o) => !o)}
                     >
-                      {allSummaryOpen ? "▲ 全部折叠分节摘要" : "▼ 全部展开分节摘要"}
+                      {allSummaryOpen ? t.collapseAllSummary : t.expandAllSummary}
                     </button>
                   </div>
 
@@ -721,14 +797,14 @@ export function App() {
                         className="cosmos-btn export-btn"
                         onClick={() => exportSummaryMd(detail.document, smTask.data!)}
                       >
-                        ↓ 导出总结 (.md)
+                        {t.exportSummaryMd}
                       </button>
                       <button
                         type="button"
                         className="cosmos-btn export-btn"
                         onClick={() => void exportSummaryDocx(detail.document, smTask.data!)}
                       >
-                        ↓ 导出总结 (.docx)
+                        {t.exportSummaryDocx}
                       </button>
                     </div>
                   )}
@@ -737,21 +813,21 @@ export function App() {
                 {smTask?.status === "running" && (
                   <div className="orbital-loading">
                     <div className="spinner-orbit" aria-hidden="true" />
-                    <p>正在凝练全文核心命题与分节摘要...</p>
+                    <p>{t.summaryRunningMsg}</p>
                   </div>
                 )}
 
                 {smTask?.status === "failed" && (
                   <div className="cosmos-alert" role="alert">
                     <div>
-                      <strong>总结任务未完成：</strong> {smTask.error?.message ?? "未知异常"}
+                      <strong>{t.summaryFailedPrefix}</strong> {smTask.error?.message ?? "Error"}
                     </div>
                     <button
                       type="button"
                       className="cosmos-btn nebula-btn"
                       onClick={() => void handleRetryTask("summary", true)}
                     >
-                      ↻ 立即重试总结
+                      {t.retrySummaryBtn}
                     </button>
                   </div>
                 )}
@@ -760,16 +836,16 @@ export function App() {
                   <div className="summary-stack">
                     <article className="nebula-card corona-highlight-card">
                       <div className="subpanel-header">
-                        <h3>★ 星冕执行摘要（Executive Summary）</h3>
+                        <h3>{t.execSummaryHeading}</h3>
                         <span className="star-badge">
-                          {smTask.data.executive_summary.length} / 300 字上限
+                          {t.charCapBadge(smTask.data.executive_summary.length)}
                         </span>
                       </div>
                       <p className="exec-summary-text">{smTask.data.executive_summary}</p>
                     </article>
 
                     <article className="nebula-card">
-                      <h3>✦ 核心知识星标（Key Takeaways）</h3>
+                      <h3>{t.keyPointsHeading}</h3>
                       <ul className="constellation-points">
                         {smTask.data.key_points.map((pt, idx) => (
                           <li key={idx}>
@@ -781,7 +857,7 @@ export function App() {
                     </article>
 
                     <article className="nebula-card">
-                      <h3>✦ 分节脉络摘要（可折叠）</h3>
+                      <h3>{t.sectionSummariesHeading}</h3>
                       <div className="accordion-list">
                         {smTask.data.section_summaries.map((sec) => (
                           <details
@@ -823,21 +899,21 @@ export function App() {
                         className="cosmos-btn export-btn"
                         onClick={() => exportAnalysisMd(detail.document, anTask.data!)}
                       >
-                        ↓ 分析全集 (.md)
+                        {t.exportAnalysisMd}
                       </button>
                       <button
                         type="button"
                         className="cosmos-btn export-btn"
                         onClick={() => void exportAnalysisDocx(detail.document, anTask.data!)}
                       >
-                        ↓ 分析全集 (.docx)
+                        {t.exportAnalysisDocx}
                       </button>
                       <button
                         type="button"
                         className="cosmos-btn export-btn"
                         onClick={() => exportOutlineMd(detail.document, anTask.data!)}
                       >
-                        ↓ 讲义大纲 (.md)
+                        {t.exportOutlineMd}
                       </button>
                       <button
                         type="button"
@@ -850,21 +926,21 @@ export function App() {
                           )
                         }
                       >
-                        ↓ 术语表 (.csv)
+                        {t.exportGlossaryCsv}
                       </button>
                       <button
                         type="button"
                         className="cosmos-btn export-btn"
                         onClick={() => exportQuizMd(detail.document, anTask.data!)}
                       >
-                        ↓ 测验题 (.md)
+                        {t.exportQuizMd}
                       </button>
                       <button
                         type="button"
                         className="cosmos-btn export-btn"
                         onClick={() => exportQuizCsv(detail.document, anTask.data!)}
                       >
-                        ↓ 测验题 (.csv 含答案)
+                        {t.exportQuizCsv}
                       </button>
                     </div>
                   </div>
@@ -873,21 +949,21 @@ export function App() {
                 {anTask?.status === "running" && (
                   <div className="orbital-loading">
                     <div className="spinner-orbit" aria-hidden="true" />
-                    <p>正在构建讲义知识星图、拆解前置难点并设计可溯源考题...</p>
+                    <p>{t.analysisRunningMsg}</p>
                   </div>
                 )}
 
                 {anTask?.status === "failed" && (
                   <div className="cosmos-alert" role="alert">
                     <div>
-                      <strong>深度分析未完成：</strong> {anTask.error?.message ?? "未知异常"}
+                      <strong>{t.analysisFailedPrefix}</strong> {anTask.error?.message ?? "Error"}
                     </div>
                     <button
                       type="button"
                       className="cosmos-btn nebula-btn"
                       onClick={() => void handleRetryTask("analysis", true)}
                     >
-                      ↻ 立即重试分析
+                      {t.retryAnalysisBtn}
                     </button>
                   </div>
                 )}
@@ -897,7 +973,7 @@ export function App() {
                     {/* Row 1: Structure Tree + Study Order */}
                     <div className="two-col-cosmos">
                       <article className="nebula-card">
-                        <h3>✦ 章节逻辑结构树（点击节点预览原文）</h3>
+                        <h3>{t.structureTreeHeading}</h3>
                         <ul className="structure-tree">
                           {anTask.data.structure.map((st, idx) => (
                             <li
@@ -919,7 +995,7 @@ export function App() {
                       </article>
 
                       <article className="nebula-card">
-                        <h3>✦ 建议学习星航路线（Study Order）</h3>
+                        <h3>{t.studyOrderHeading}</h3>
                         <ol className="study-pathway">
                           {anTask.data.suggested_study_order.map((step, idx) => (
                             <li key={idx}>
@@ -933,17 +1009,17 @@ export function App() {
 
                     {/* Row 2: Difficult Points & Prerequisites */}
                     <article className="nebula-card">
-                      <h3>✦ 核心认知难点与前置知识拆解（Difficult Points & Prerequisites）</h3>
+                      <h3>{t.difficultPointsHeading}</h3>
                       <div className="difficult-grid">
                         {anTask.data.difficult_points.map((dp, idx) => (
                           <div key={idx} className="difficult-item-card">
                             <h4>⚡ {dp.point}</h4>
                             <p className="diff-reason">
-                              <strong>易错根源：</strong>
+                              <strong>{t.reasonLabel}</strong>
                               {dp.reason}
                             </p>
                             <div className="prereq-box">
-                              <span className="prereq-tag">必备前置知识</span>
+                              <span className="prereq-tag">{t.prereqBadge}</span>
                               <span>{dp.prerequisite}</span>
                             </div>
                           </div>
@@ -954,12 +1030,12 @@ export function App() {
                     {/* Row 3: Lecture Outline */}
                     <article className="nebula-card corona-highlight-card">
                       <div className="subpanel-header">
-                        <h3>★ 讲义复习大纲（Lecture Outline）</h3>
-                        <span className="star-badge">点击学习目标可自检勾选</span>
+                        <h3>{t.outlineHeading}</h3>
+                        <span className="star-badge">{t.outlineCheckHint}</span>
                       </div>
 
                       <div className="outline-objectives">
-                        <h4>学习目标（Learning Objectives）</h4>
+                        <h4>{t.objectivesHeading}</h4>
                         {anTask.data.outline.objectives.map((obj, idx) => (
                           <label key={idx} className="objective-check-row">
                             <input
@@ -994,11 +1070,11 @@ export function App() {
                     {/* Row 4: Key Terms Table */}
                     <article className="nebula-card">
                       <div className="subpanel-header">
-                        <h3>✦ 专业术语精解表（原文 + 译法 + 严谨定义）</h3>
+                        <h3>{t.keyTermsHeading}</h3>
                         <input
                           type="search"
-                          placeholder="过滤术语或定义..."
-                          aria-label="过滤核心术语表"
+                          placeholder={t.termFilterPlaceholder}
+                          aria-label={t.termFilterPlaceholder}
                           value={termFilter}
                           onChange={(e) => setTermFilter(e.target.value)}
                         />
@@ -1007,10 +1083,10 @@ export function App() {
                         <table className="cosmic-table">
                           <thead>
                             <tr>
-                              <th>原文术语 (Term)</th>
-                              <th>标准译法</th>
-                              <th>严谨学术释义</th>
-                              <th>讲义语境 / 出处</th>
+                              <th>{t.colTerm}</th>
+                              <th>{t.colTranslation}</th>
+                              <th>{t.colDefinition}</th>
+                              <th>{t.colContext}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1031,13 +1107,11 @@ export function App() {
                     <article className="nebula-card quiz-observatory">
                       <div className="subpanel-header">
                         <div>
-                          <h3>★ 溯源交互式自测舱（Self-Test Quiz）</h3>
-                          <p className="sub-hint">
-                            答案与深度解析默认折叠；点击选项即可自测，点击章节徽标可直接回查原文依据。
-                          </p>
+                          <h3>{t.quizHeading}</h3>
+                          <p className="sub-hint">{t.quizSubHint}</p>
                         </div>
                         <div className="quiz-score-pill">
-                          已作答 {answeredCount} / {anTask.data.quiz.length} 题 · 答对 {correctCount} 题
+                          {t.quizScorePill(answeredCount, anTask.data.quiz.length, correctCount)}
                         </div>
                       </div>
 
@@ -1054,13 +1128,16 @@ export function App() {
                                   type="button"
                                   className="source-ref-btn"
                                   onClick={() => openSourceSectionModal(q.source_ref)}
-                                  title="点击对照回查原文章节"
                                 >
-                                  ⌖ 原文溯源：{q.source_ref}
+                                  {t.sourceRefBtn(q.source_ref)}
                                 </button>
                               </div>
 
-                              <div className="quiz-options-grid" role="radiogroup" aria-label={`第 ${qIdx + 1} 题选项`}>
+                              <div
+                                className="quiz-options-grid"
+                                role="radiogroup"
+                                aria-label={`Question ${qIdx + 1}`}
+                              >
                                 {q.options.map((opt, oIdx) => {
                                   const isPicked = picked === oIdx;
                                   const isCorrect = oIdx === q.answer_index;
@@ -1098,14 +1175,14 @@ export function App() {
                                     setRevealedQuiz((prev) => ({ ...prev, [qIdx]: !prev[qIdx] }))
                                   }
                                 >
-                                  {isRevealed ? "▲ 收起答案与解析" : "▼ 展开答案与深度解析"}
+                                  {isRevealed ? t.hideAnswerBtn : t.showAnswerBtn}
                                 </button>
                               </div>
 
                               {isRevealed && (
                                 <div className="quiz-explanation-box">
                                   <p className="ans-headline">
-                                    ✦ 正确答案：
+                                    {t.correctAnswerLabel}
                                     <strong>
                                       {String.fromCharCode(65 + q.answer_index)}.{" "}
                                       {q.options[q.answer_index]}
@@ -1138,7 +1215,9 @@ export function App() {
             <div className="cosmos-modal-card" onClick={(e) => e.stopPropagation()}>
               <div className="subpanel-header">
                 <div>
-                  <span className="sec-anchor-tag accent-tag">原文章节溯源核验 · {previewSection.id}</span>
+                  <span className="sec-anchor-tag accent-tag">
+                    {t.modalSourceBadge} · {previewSection.id}
+                  </span>
                   <h3 id="modal-sec-title">{previewSection.heading}</h3>
                 </div>
                 <button
@@ -1146,18 +1225,20 @@ export function App() {
                   className="cosmos-btn ghost-mini-btn"
                   onClick={() => setPreviewSection(null)}
                 >
-                  ✕ 关闭
+                  ✕ {t.closeBtn}
                 </button>
               </div>
-              <MarkdownRenderer markdown={previewSection.content_md} />
+              <MarkdownRenderer
+                markdown={previewSection.content_md}
+                copyLabel={t.copyCodeBtn}
+                copiedLabel={t.copiedCodeBtn}
+              />
             </div>
           </div>
         )}
 
         <footer className="cosmos-footer">
-          <p>
-            ASTRAL LEXICON · 知海星图 ｜ Built for ILMUcode : Jom Bina Hackathon · Powered by Gemini 4
-          </p>
+          <p>{t.footerText}</p>
         </footer>
       </div>
     </div>
