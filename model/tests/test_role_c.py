@@ -418,6 +418,73 @@ class TestApiKeyIsolation(unittest.TestCase):
         self.assertIn("gemini-4-hydrogen", res.executive_summary)
         mc._ACTIVE_RUNTIME_MODEL = None
 
+    def test_transient_503_rotates_across_pools_without_sticky_downgrade(self):
+        import model.client as mc
+
+        mc._ACTIVE_RUNTIME_MODEL = None
+        doc = make_doc()
+        valid_summary = json.dumps(
+            {
+                "executive_summary": "在遭遇临时 503 高负载时自动轮转至可用模型池并恢复正常。",
+                "key_points": ["要点1", "要点2", "要点3"],
+                "section_summaries": [
+                    {"id": "sec-1", "heading": "H1", "summary": "S1"},
+                    {"id": "sec-2", "heading": "H2", "summary": "S2"},
+                ],
+            },
+            ensure_ascii=False,
+        )
+
+        # Call 1: carbon gets permanent 429 limit:0; hydrogen & 3.8-flash hit 503; 3.6-flash succeeds.
+        # Call 2 immediately afterwards: must start at gemini-4-hydrogen (skipping zero-quota carbon,
+        # and NOT stuck down at gemini-3.6-flash or gemini-3.1-flash-lite).
+        client = ScriptedClient(
+            [
+                RuntimeError("429 Rate limit exceeded for gemini-4-carbon (limit: 0 on Free Tier)"),
+                RuntimeError("503 gemini-4-hydrogen is currently experiencing high demand (service_unavailable)"),
+                RuntimeError("503 gemini-4-hydrogen is currently experiencing high demand (service_unavailable)"),
+                RuntimeError("503 gemini-3.8-flash service_unavailable"),
+                RuntimeError("503 gemini-3.8-flash service_unavailable"),
+                valid_summary,
+                valid_summary,
+            ]
+        )
+        with patch("time.sleep", return_value=None):
+            res1 = summarize(doc, _client=client)
+            self.assertIn("503", res1.executive_summary)
+            self.assertEqual(
+                [c["model"] for c in client.calls],
+                [
+                    "gemini-4-carbon",
+                    "gemini-4-hydrogen",
+                    "gemini-4-hydrogen",
+                    "gemini-3.8-flash",
+                    "gemini-3.8-flash",
+                    "gemini-3.6-flash",
+                ],
+            )
+
+            res2 = summarize(doc, _client=client)
+            self.assertIn("503", res2.executive_summary)
+            self.assertEqual(client.calls[-1]["model"], "gemini-4-hydrogen")
+
+        # Verify gemini-3.1-flash-lite 503 hops cleanly onward to gemini-2.5-flash when configured at bottom
+        client2 = ScriptedClient(
+            [
+                RuntimeError("503 gemini-3.1-flash-lite is currently experiencing high demand"),
+                RuntimeError("503 gemini-3.1-flash-lite is currently experiencing high demand"),
+                valid_summary,
+            ]
+        )
+        with patch.dict(os.environ, {"GEMINI_MODEL": "gemini-3.1-flash-lite"}), patch("time.sleep", return_value=None):
+            res3 = summarize(doc, _client=client2)
+            self.assertIn("503", res3.executive_summary)
+            self.assertEqual(
+                [c["model"] for c in client2.calls],
+                ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"],
+            )
+        mc._ACTIVE_RUNTIME_MODEL = None
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -46,13 +46,18 @@ DEFAULT_MODEL_ID = "gemini-4-carbon"
 FREE_TIER_FALLBACK_CHAIN = (
     "gemini-4-carbon",
     "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
 )
 DEFAULT_MAX_BATCH_TOKENS = 8_500  # Ensures >10k-token documents deterministically chunk & merge
 SUMMARY_MAP_REDUCE_TOKENS = 24_000
 
 _ACTIVE_RUNTIME_MODEL: Optional[str] = None
+_ZERO_QUOTA_MODELS: set[str] = set()
 
 
 def get_last_used_model() -> str:
@@ -217,14 +222,37 @@ def _sanitize_schema_for_gemini(node):
 
 def _is_transient_overload_error(exc: Exception) -> bool:
     msg = str(exc).lower()
-    return "503" in msg or "high demand" in msg or "service_unavailable" in msg or "overloaded" in msg
+    return any(
+        needle in msg
+        for needle in (
+            "503",
+            "502",
+            "504",
+            "high demand",
+            "service_unavailable",
+            "overloaded",
+            "bad gateway",
+            "deadline_exceeded",
+            "temporarily unavailable",
+        )
+    )
+
+
+def _pick_initial_model(configured_model: str, allow_fallback: bool) -> str:
+    if not allow_fallback or configured_model != DEFAULT_MODEL_ID:
+        return configured_model
+    for candidate in FREE_TIER_FALLBACK_CHAIN:
+        if candidate not in _ZERO_QUOTA_MODELS:
+            return candidate
+    return configured_model
 
 
 def _next_free_tier_fallback(current_model: str) -> Optional[str]:
     if current_model in FREE_TIER_FALLBACK_CHAIN:
         idx = FREE_TIER_FALLBACK_CHAIN.index(current_model)
-        if idx + 1 < len(FREE_TIER_FALLBACK_CHAIN):
-            return FREE_TIER_FALLBACK_CHAIN[idx + 1]
+        for candidate in FREE_TIER_FALLBACK_CHAIN[idx + 1 :]:
+            if candidate not in _ZERO_QUOTA_MODELS:
+                return candidate
     return None
 
 
@@ -261,13 +289,12 @@ def _call_structured(
     if client is None:
         client = _get_client()
 
+    if _ACTIVE_RUNTIME_MODEL is None:
+        _ZERO_QUOTA_MODELS.clear()
+
     configured_model = os.environ.get("GEMINI_MODEL", DEFAULT_MODEL_ID).strip() or DEFAULT_MODEL_ID
     allow_fallback = os.environ.get("DISABLE_FREE_TIER_FALLBACK", "0").strip() not in {"1", "true", "yes"}
-    model_id = (
-        _ACTIVE_RUNTIME_MODEL
-        if (_ACTIVE_RUNTIME_MODEL and configured_model == DEFAULT_MODEL_ID and allow_fallback)
-        else configured_model
-    )
+    model_id = _pick_initial_model(configured_model, allow_fallback)
     effective_thinking = os.environ.get("GEMINI_THINKING_LEVEL", "").strip() or thinking_level
     json_schema = _sanitize_schema_for_gemini(schema_cls.model_json_schema())
     per_call_timeout = float(os.environ.get("MODEL_TIMEOUT_SEC", "60"))
@@ -305,25 +332,41 @@ def _call_structured(
 
         try:
             interaction = None
-            for overload_try in range(6):
+            same_model_retries = 0
+            wrapped_once = False
+            for _step in range(24):
                 try:
                     interaction = client.interactions.create(**kwargs)
                     break
                 except Exception as api_exc:
-                    next_model = _next_free_tier_fallback(model_id) if allow_fallback else None
-                    if next_model and _is_free_tier_zero_quota_error(api_exc):
-                        model_id = next_model
-                        _ACTIVE_RUNTIME_MODEL = next_model
-                        kwargs["model"] = model_id
-                        continue
-                    if _is_transient_overload_error(api_exc) or _is_transient_rate_limit_error(api_exc):
-                        if overload_try < 2:
-                            time.sleep(2.0 * (overload_try + 1))
-                            continue
+                    if allow_fallback and _is_free_tier_zero_quota_error(api_exc):
+                        _ZERO_QUOTA_MODELS.add(model_id)
+                        next_model = _next_free_tier_fallback(model_id)
                         if next_model:
                             model_id = next_model
                             kwargs["model"] = model_id
+                            same_model_retries = 0
                             continue
+                    if _is_transient_overload_error(api_exc) or _is_transient_rate_limit_error(api_exc):
+                        if same_model_retries < 1:
+                            same_model_retries += 1
+                            time.sleep(1.5)
+                            continue
+                        if allow_fallback:
+                            next_model = _next_free_tier_fallback(model_id)
+                            if next_model:
+                                time.sleep(0.8)
+                                model_id = next_model
+                                kwargs["model"] = model_id
+                                same_model_retries = 0
+                                continue
+                            if not wrapped_once:
+                                wrapped_once = True
+                                time.sleep(2.5)
+                                model_id = _pick_initial_model(configured_model, allow_fallback)
+                                kwargs["model"] = model_id
+                                same_model_retries = 0
+                                continue
                     raise
 
             _ACTIVE_RUNTIME_MODEL = model_id
