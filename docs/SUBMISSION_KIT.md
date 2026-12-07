@@ -28,7 +28,8 @@ Copy everything inside the fenced block below directly into the **Project Descri
 
 **Built for non-native international university students** struggling to read fast-paced English STEM & Computer Science lecture slides, handouts, and problem sets.
 
-![Real User Testing Astral Lexicon](https://raw.githubusercontent.com/yuowenewouy-eng/edu-doc-agent/main/docs/real_user_proof.jpg)
+![Real User Testing Astral Lexicon](https://astral-lexicon.onrender.com/real_user_proof.jpg)  
+*([Direct photo link on GitHub](https://github.com/yuowenewouy-eng/edu-doc-agent/blob/main/docs/real_user_proof.jpg))*
 
 > *"Reading 50-page CS slides full of hardware diagrams and formulas in a second language used to take me hours. Dragging the PDF straight into Astral Lexicon gave me side-by-side Chinese notes with every diagram and LaTeX formula intact—plus a self-quiz to check what I actually understood."*  
 > — **International Computer Science Student, Monash University Malaysia** (tested live on real FIT1047 hardware slides & FIT1058 discrete math handouts)
