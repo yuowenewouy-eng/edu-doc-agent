@@ -515,6 +515,10 @@ def translate(
                     trans_sec = by_id[orig.id]
                     if not trans_sec.content_md.strip():
                         raise ValueError(f"Translated content_md for section '{orig.id}' is empty.")
+                    for img_match in re.finditer(r"!\[[^\]]*\]\((/api/documents/[^)]+)\)", orig.content_md):
+                        asset_url = img_match.group(1).strip()
+                        if asset_url not in trans_sec.content_md:
+                            trans_sec.content_md = f"{trans_sec.content_md.rstrip()}\n\n{img_match.group(0)}"
                     missing_spans = find_missing_protected_spans(orig.content_md, trans_sec.content_md)
                     if missing_spans:
                         raise ValueError(

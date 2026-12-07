@@ -303,6 +303,85 @@ class TestRoleBParsersAndOCR(unittest.TestCase):
                 self.assertEqual(ctx.exception.status_code, 413)
                 self.assertEqual(ctx.exception.code, "OCR_PAGE_LIMIT_EXCEEDED")
 
+    def test_sparse_digital_slide_pdf_uses_digital_layer_and_images_without_ocr(self):
+        import pymupdf as fitz
+
+        doc_pdf = fitz.open()
+        titles = [
+            "Computer Deconstruction",
+            "CPU",
+            "RAM module",
+            "GPU, timer, expansion slots",
+            "EOF",
+        ]
+        for idx, title in enumerate(titles):
+            page = doc_pdf.new_page(width=842, height=595)
+            page.insert_text((48, 72), title, fontsize=28)
+            if title != "EOF":
+                slide_img = _make_png_bytes(220 + idx * 10, 120, draw_text=f"SLIDE {idx + 1}")
+                page.insert_image(fitz.Rect(60, 140, 360, 320), stream=slide_img)
+                tiny_icon = _make_png_bytes(20 + idx, 20)
+                page.insert_image(fitz.Rect(10, 10, 30, 30), stream=tiny_icon)
+
+        raw_pdf = doc_pdf.tobytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            parsed = parse_uploaded_file(
+                doc_id="doc_slide_sparse",
+                filename="Computer Deconstruction.pdf",
+                mime_type="application/pdf",
+                raw_bytes=raw_pdf,
+                storage_dir=tmp_path,
+            )
+            self.assertFalse(parsed.meta.ocr_used)
+            self.assertEqual(parsed.meta.page_count, 5)
+            self.assertEqual(
+                [s.heading for s in parsed.sections],
+                ["Computer Deconstruction", "CPU", "RAM module", "GPU, timer, expansion slots"],
+            )
+            for sec in parsed.sections:
+                self.assertIn("/api/documents/doc_slide_sparse/assets/", sec.content_md)
+                self.assertNotIn("(OCR)", sec.heading)
+            assets = list((tmp_path / "assets" / "doc_slide_sparse").glob("*"))
+            self.assertEqual(len(assets), 4)
+
+    def test_ocr_cleaner_strips_pcb_texture_and_border_gibberish(self):
+        scanned_pdf = _make_scanned_image_only_pdf(num_pages=1, text_label="HARDWARE")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            with patch(
+                "pytesseract.image_to_string",
+                return_value='—_"~ 2\nPRPPPPPeePePerereretirieririeiiiiiiyy',
+            ):
+                with self.assertRaises(ParseError) as ctx:
+                    parse_uploaded_file(
+                        doc_id="doc_ocr_noise_only",
+                        filename="noise_only.pdf",
+                        mime_type="application/pdf",
+                        raw_bytes=scanned_pdf,
+                        storage_dir=tmp_path,
+                    )
+                self.assertEqual(ctx.exception.status_code, 422)
+                self.assertEqual(ctx.exception.code, "EMPTY_DOCUMENT_TEXT")
+
+            with patch(
+                "pytesseract.image_to_string",
+                return_value='Power supply\n—_"~ 2\nPCI expansion ports |\nPRPPPPPeePePerereretirieririeiiiiiiyy',
+            ):
+                ok_doc = parse_uploaded_file(
+                    doc_id="doc_ocr_mixed",
+                    filename="mixed_scan.pdf",
+                    mime_type="application/pdf",
+                    raw_bytes=scanned_pdf,
+                    storage_dir=tmp_path,
+                )
+                self.assertTrue(ok_doc.meta.ocr_used)
+                body = ok_doc.sections[0].content_md
+                self.assertIn("Power supply", body)
+                self.assertIn("PCI expansion ports", body)
+                self.assertNotIn("PRPPPPP", body)
+                self.assertNotIn('—_"~', body)
+
 
 class TestRoleBIdempotencyPersistenceAndSecurity(unittest.TestCase):
     def test_idempotency_incremental_langs_force_retry_and_restart_recovery(self):

@@ -66,6 +66,7 @@ def split_markdown_into_sections(md_text: str, fallback_title: str) -> tuple[str
     lines = md_text.replace("\r\n", "\n").split("\n")
     sections: list[Section] = []
     doc_title = fallback_title
+    has_doc_h1 = False
     current_heading = ""
     current_level = 1
     current_buf: list[str] = []
@@ -102,8 +103,9 @@ def split_markdown_into_sections(md_text: str, fallback_title: str) -> tuple[str
                     flush_section()
                 current_level = len(m.group(1))
                 current_heading = m.group(2).strip()
-                if current_level == 1 and doc_title == fallback_title:
+                if current_level == 1 and not has_doc_h1:
                     doc_title = current_heading
+                    has_doc_h1 = True
                 continue
 
         current_buf.append(line)
@@ -445,12 +447,116 @@ def _parse_pptx(
     return first_slide_title or fallback_title, sections, len(slide_paths)
 
 
-def _extract_pdf_structured_markdown(pdf, doc_id: str, assets_dir: Path) -> tuple[str, int]:
-    """Extract Markdown with font-size-aware headings and embedded image links from text-layer PDF."""
+_OCR_LETTER_RE = re.compile(r"[A-Za-z\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
+_OCR_ALNUM_RE = re.compile(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
+_OCR_CHAR_REPEAT_RE = re.compile(r"(.)\1{4,}", re.IGNORECASE)
+_OCR_PAIR_REPEAT_RE = re.compile(r"([A-Za-z]{1,2})\1{3,}", re.IGNORECASE)
+
+
+def _is_ocr_noise_token(token: str) -> bool:
+    if _OCR_CHAR_REPEAT_RE.search(token) or _OCR_PAIR_REPEAT_RE.search(token):
+        return True
+    alpha_only = re.sub(r"[^A-Za-z]", "", token)
+    if len(alpha_only) >= 14 and (len(set(alpha_only.lower())) / len(alpha_only)) <= 0.26:
+        return True
+    return False
+
+
+def _clean_ocr_text(raw_text: str) -> str:
+    """Sanitize Tesseract OCR output by removing border symbols and texture-hallucination tokens."""
+    clean_lines: list[str] = []
+    for raw_line in raw_text.replace("\r\n", "\n").splitlines():
+        line = re.sub(r"^[\s|_~—–-]+|[\s|_~—–-]+$", "", raw_line.strip())
+        if not line:
+            continue
+        kept_tokens = [tok for tok in line.split() if not _is_ocr_noise_token(tok)]
+        line = re.sub(r"^[\s|_~—–-]+|[\s|_~—–-]+$", "", " ".join(kept_tokens))
+        if not line:
+            continue
+        non_ws = re.sub(r"\s+", "", line)
+        if not non_ws:
+            continue
+        letter_count = len(_OCR_LETTER_RE.findall(non_ws))
+        if letter_count < 2:
+            continue
+        alnum_count = len(_OCR_ALNUM_RE.findall(non_ws))
+        symbol_ratio = (len(non_ws) - alnum_count) / len(non_ws)
+        if symbol_ratio > 0.6:
+            continue
+        clean_lines.append(line)
+    return "\n".join(clean_lines).strip()
+
+
+def _extract_pdf_image_asset(fitz_mod, pdf, img_info: tuple) -> tuple[str, bytes] | None:
+    """Extract a PDF image xref as browser-safe bytes `(ext, raw_bytes)`, converting CMYK/masked streams."""
+    xref = int(img_info[0])
+    smask = int(img_info[1]) if len(img_info) > 1 and img_info[1] else 0
+    img_w = int(img_info[2]) if len(img_info) > 2 and img_info[2] else 0
+    img_h = int(img_info[3]) if len(img_info) > 3 and img_info[3] else 0
+
+    try:
+        base_img = pdf.extract_image(xref)
+    except Exception:
+        base_img = None
+    if not base_img or not base_img.get("image"):
+        return None
+
+    w = int(base_img.get("width") or img_w or 0)
+    h = int(base_img.get("height") or img_h or 0)
+    if w < 36 or h < 36:
+        return None
+
+    raw_ext = f".{str(base_img.get('ext', 'png')).lower().lstrip('.')}"
+    cs = int(base_img.get("colorspace") or 0)
+    if raw_ext in _BROWSER_IMAGE_EXTS and not smask and cs <= 3:
+        ext = ".jpg" if raw_ext == ".jpeg" else raw_ext
+        return ext, base_img["image"]
+
+    try:
+        pix = fitz_mod.Pixmap(pdf, xref)
+        if smask:
+            try:
+                mask_pix = fitz_mod.Pixmap(pdf, smask)
+                if pix.n - pix.alpha > 3:
+                    pix = fitz_mod.Pixmap(fitz_mod.csRGB, pix)
+                pix = fitz_mod.Pixmap(pix, mask_pix)
+            except Exception:
+                if pix.n - pix.alpha > 3:
+                    pix = fitz_mod.Pixmap(fitz_mod.csRGB, pix)
+        elif pix.n - pix.alpha > 3:
+            pix = fitz_mod.Pixmap(fitz_mod.csRGB, pix)
+        return ".png", pix.tobytes("png")
+    except Exception:
+        if raw_ext in _BROWSER_IMAGE_EXTS:
+            ext = ".jpg" if raw_ext == ".jpeg" else raw_ext
+            return ext, base_img["image"]
+        return None
+
+
+def _extract_pdf_structured_markdown(
+    fitz_mod,
+    pdf,
+    doc_id: str,
+) -> tuple[str, int, int, list[tuple[str, bytes]]]:
+    """Extract Markdown headings, slide sections, and pending image assets from text-layer PDF."""
+    page_count = len(pdf)
+    xref_page_counts: dict[int, int] = {}
     font_sizes: list[float] = []
+    landscape_pages = 0
+
     for page in pdf:
+        if float(page.rect.width) > float(page.rect.height) * 1.1:
+            landscape_pages += 1
+        seen_on_page: set[int] = set()
+        for img_info in page.get_images(full=True):
+            seen_on_page.add(int(img_info[0]))
+        for xref in seen_on_page:
+            xref_page_counts[xref] = xref_page_counts.get(xref, 0) + 1
+
         blocks = page.get_text("dict").get("blocks", [])
         for b in blocks:
+            if b.get("type") != 0:
+                continue
             for line in b.get("lines", []):
                 for span in line.get("spans", []):
                     txt = (span.get("text") or "").strip()
@@ -459,13 +565,19 @@ def _extract_pdf_structured_markdown(pdf, doc_id: str, assets_dir: Path) -> tupl
                         font_sizes.extend([float(span.get("size", 11.0))] * min(len(txt), 200))
 
     body_size = median(font_sizes) if font_sizes else 11.0
+    is_slide_deck = (landscape_pages / max(1, page_count)) >= 0.6
+    master_threshold = max(3, int(page_count * 0.6)) if page_count >= 3 else page_count + 1
+
     md_chunks: list[str] = []
+    pending_assets: list[tuple[str, bytes]] = []
     total_visible_chars = 0
+    pages_with_text = 0
     img_counter = 0
 
     for pno, page in enumerate(pdf, start=1):
+        page_height = float(page.rect.height or 595.0)
         blocks = page.get_text("dict").get("blocks", [])
-        page_lines: list[str] = []
+        raw_lines: list[tuple[float, float, str]] = []
         for b in blocks:
             if b.get("type") != 0:
                 continue
@@ -474,8 +586,73 @@ def _extract_pdf_structured_markdown(pdf, doc_id: str, assets_dir: Path) -> tupl
                 line_txt = "".join(s.get("text", "") for s in spans).strip()
                 if not line_txt:
                     continue
-                total_visible_chars += len(re.sub(r"\s+", "", line_txt))
+                bbox = line.get("bbox") or b.get("bbox") or (0.0, 0.0, 0.0, 0.0)
+                y0 = float(bbox[1])
                 max_sz = max((float(s.get("size", body_size)) for s in spans), default=body_size)
+                raw_lines.append((y0, max_sz, line_txt))
+
+        if is_slide_deck and len(raw_lines) > 1:
+            filtered_lines = [
+                item
+                for item in raw_lines
+                if not (re.fullmatch(r"\d{1,3}", item[2]) and item[0] >= page_height * 0.88)
+            ]
+            if not filtered_lines:
+                filtered_lines = raw_lines
+        else:
+            filtered_lines = raw_lines
+
+        page_visible = sum(len(re.sub(r"\s+", "", item[2])) for item in filtered_lines)
+        total_visible_chars += page_visible
+        if page_visible >= 2:
+            pages_with_text += 1
+
+        page_img_links: list[str] = []
+        page_seen_xrefs: set[int] = set()
+        for img_info in page.get_images(full=True):
+            xref = int(img_info[0])
+            if xref in page_seen_xrefs:
+                continue
+            page_seen_xrefs.add(xref)
+            if xref_page_counts.get(xref, 0) >= master_threshold:
+                continue
+            extracted = _extract_pdf_image_asset(fitz_mod, pdf, img_info)
+            if not extracted:
+                continue
+            ext, img_bytes = extracted
+            img_counter += 1
+            asset_name = f"page{pno}_img{img_counter}{ext}"
+            pending_assets.append((asset_name, img_bytes))
+            page_img_links.append(f"![page-{pno}-img-{img_counter}](/api/documents/{doc_id}/assets/{asset_name})")
+
+        page_lines: list[str] = []
+        if is_slide_deck:
+            slide_title = ""
+            title_idx = -1
+            if filtered_lines:
+                top_candidates = [
+                    (idx, item)
+                    for idx, item in enumerate(filtered_lines)
+                    if item[0] <= page_height * 0.45
+                ]
+                candidates = top_candidates if top_candidates else list(enumerate(filtered_lines))
+                max_page_sz = max(item[1] for _, item in candidates)
+                for idx, item in candidates:
+                    if item[1] >= max_page_sz * 0.92:
+                        slide_title = item[2].lstrip("#").strip() or item[2]
+                        title_idx = idx
+                        break
+
+            body_lines = [item[2] for idx, item in enumerate(filtered_lines) if idx != title_idx]
+            if slide_title:
+                page_lines.append(f"# {slide_title}")
+                if not body_lines and page_img_links:
+                    page_lines.append(slide_title)
+            elif page_img_links:
+                page_lines.append(f"# Slide {pno}")
+            page_lines.extend(body_lines)
+        else:
+            for _y0, max_sz, line_txt in filtered_lines:
                 if len(line_txt) <= 120 and max_sz >= body_size * 1.35 and not line_txt.startswith("#"):
                     page_lines.append(f"# {line_txt}")
                 elif len(line_txt) <= 120 and max_sz >= body_size * 1.18 and not line_txt.startswith("#"):
@@ -483,23 +660,11 @@ def _extract_pdf_structured_markdown(pdf, doc_id: str, assets_dir: Path) -> tupl
                 else:
                     page_lines.append(line_txt)
 
-        for img_info in page.get_images(full=True):
-            xref = img_info[0]
-            base_img = pdf.extract_image(xref)
-            if base_img and base_img.get("image"):
-                assets_dir.mkdir(parents=True, exist_ok=True)
-                img_counter += 1
-                ext = f".{base_img.get('ext', 'png')}"
-                asset_name = f"page{pno}_img{img_counter}{ext}"
-                (assets_dir / asset_name).write_bytes(base_img["image"])
-                page_lines.append(
-                    f"![page-{pno}-img-{img_counter}](/api/documents/{doc_id}/assets/{asset_name})"
-                )
-
+        page_lines.extend(page_img_links)
         if page_lines:
             md_chunks.append("\n\n".join(page_lines))
 
-    return "\n\n".join(md_chunks), total_visible_chars
+    return "\n\n".join(md_chunks), total_visible_chars, pages_with_text, pending_assets
 
 
 def _parse_pdf(
@@ -525,11 +690,24 @@ def _parse_pdf(
     if page_count == 0:
         raise ParseError("EMPTY_DOCUMENT_TEXT", "Uploaded PDF has 0 pages.", 422)
 
-    structured_md, total_chars = _extract_pdf_structured_markdown(pdf, doc_id, assets_dir)
+    structured_md, total_chars, pages_with_text, pending_assets = _extract_pdf_structured_markdown(
+        fitz, pdf, doc_id
+    )
     avg_chars = total_chars / max(1, page_count)
+    text_page_ratio = pages_with_text / max(1, page_count)
 
-    if avg_chars >= 30:
+    if avg_chars >= 30 or (total_chars >= 15 and text_page_ratio >= 0.4):
+        if pending_assets:
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            for asset_name, img_bytes in pending_assets:
+                (assets_dir / asset_name).write_bytes(img_bytes)
         title, sections = split_markdown_into_sections(structured_md, fallback_title)
+        if len(sections) > 1:
+            last_sec = sections[-1]
+            last_head = re.sub(r"[#*\s]+", "", last_sec.heading).upper()
+            last_body = re.sub(r"[#*\s]+", "", last_sec.content_md).upper()
+            if last_head == "EOF" and "![" not in last_sec.content_md and last_body in {"", "EOF"}:
+                sections.pop()
         return title, sections, False, page_count
 
     # Scanned / image-only PDF branch -> OCR
@@ -559,10 +737,11 @@ def _parse_pdf(
         pix = page.get_pixmap(dpi=200)
         pil_img = Image.open(io.BytesIO(pix.tobytes("png")))
         try:
-            ocr_txt = (pytesseract.image_to_string(pil_img) or "").strip()
+            raw_ocr_txt = (pytesseract.image_to_string(pil_img) or "").strip()
         except Exception as exc:
             raise ParseError("OCR_ENGINE_ERROR", f"Tesseract OCR failed on page {pno}: {exc}", 422) from exc
 
+        ocr_txt = _clean_ocr_text(raw_ocr_txt)
         visible = re.sub(r"\s+", "", ocr_txt)
         ocr_chars += len(visible)
         if visible:
