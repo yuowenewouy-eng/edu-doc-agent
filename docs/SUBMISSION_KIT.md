@@ -14,7 +14,7 @@
 | **Work Link** *(Required URL)* | `https://astral-lexicon.onrender.com/` | Public, zero-login |
 | **Banner Image** *(Required)* | Upload `docs/banner_1920x1080.jpg` | `1920×1080` (16:9), ~389 KB (`≤ 1 MB`) |
 | **Tags** *(Optional, press Enter each)* | `ILMUcode`, `EdTech`, `Multilingual`, `Agentic Workflow`, `University Students` | Ready |
-| **Demo Video** *(Required URL, ≤ 2 min)* | *(Paste your YouTube `Unlisted` or `Public` link here)* | Script in §3 below |
+| **Demo Video** *(Required URL, ≤ 2 min)* | `https://www.youtube.com/watch?v=51o1qzNI73s` | Verified HTTP 200 (`youtu.be/51o1qzNI73s`) |
 | **Contact Email** *(Required)* | *(Use your registered Monash student email)* | Ready |
 
 ---
@@ -38,6 +38,7 @@ Copy everything inside the fenced block below directly into the **Project Descri
 ## Live Links
 
 - **Live Working Product (`Work Link`)**: https://astral-lexicon.onrender.com/ *(Zero login required — upload any `.pdf`, `.pptx`, `.docx`, `.md`, or `.txt`, or click **"载入星河示范讲义 / Load Sample"** for instant preview)*
+- **Demo Video**: https://www.youtube.com/watch?v=51o1qzNI73s *(short link: https://youtu.be/51o1qzNI73s)*
 - **GitHub Repository**: https://github.com/yuowenewouy-eng/edu-doc-agent *(Public repo; active build commits Dec 5–7, 2026)*
 
 > **Note for Judges**: Hosted on Render free tier — if idle, the very first request may take ~30 seconds to wake up the container. Once awake, all uploads and analyses respond smoothly with no login barrier.
