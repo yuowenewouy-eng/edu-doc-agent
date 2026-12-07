@@ -9,6 +9,31 @@ const RAW_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 export const API_BASE = RAW_BASE.replace(/\/+$/, "");
 const USE_MOCK = String(import.meta.env.VITE_USE_MOCK ?? "false").toLowerCase() === "true";
 
+async function fetchWithGatewayRetry(
+  url: string,
+  init?: RequestInit,
+  retries = 2,
+): Promise<Response> {
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) {
+        await new Promise((r) => window.setTimeout(r, 900 * (attempt + 1)));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => window.setTimeout(r, 900 * (attempt + 1)));
+        continue;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
 async function parseJsonOrError<T>(res: Response): Promise<T> {
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
@@ -92,7 +117,7 @@ export async function getDocumentDetail(docId: string): Promise<DocumentDetailRe
   if (USE_MOCK) {
     return MOCK_DOCUMENT_DETAIL;
   }
-  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(docId)}`);
+  const res = await fetchWithGatewayRetry(`${API_BASE}/api/documents/${encodeURIComponent(docId)}`);
   return parseJsonOrError<DocumentDetailResponse>(res);
 }
 
@@ -104,7 +129,7 @@ export async function triggerTranslate(
   if (USE_MOCK) {
     return { id: docId, task: "translation", status: "done" };
   }
-  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(docId)}/translate`, {
+  const res = await fetchWithGatewayRetry(`${API_BASE}/api/documents/${encodeURIComponent(docId)}/translate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target_langs: targetLangs, force }),
@@ -120,7 +145,7 @@ export async function triggerSummarize(
   if (USE_MOCK) {
     return { id: docId, task: "summary", status: "done" };
   }
-  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(docId)}/summarize`, {
+  const res = await fetchWithGatewayRetry(`${API_BASE}/api/documents/${encodeURIComponent(docId)}/summarize`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ helper_lang: helperLang, force }),
@@ -136,7 +161,7 @@ export async function triggerAnalyze(
   if (USE_MOCK) {
     return { id: docId, task: "analysis", status: "done" };
   }
-  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(docId)}/analyze`, {
+  const res = await fetchWithGatewayRetry(`${API_BASE}/api/documents/${encodeURIComponent(docId)}/analyze`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ helper_lang: helperLang, force }),

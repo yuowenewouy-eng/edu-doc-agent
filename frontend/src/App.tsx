@@ -79,6 +79,7 @@ export function App() {
   const [allSummaryOpen, setAllSummaryOpen] = useState<boolean>(true);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pollFailCountRef = useRef<number>(0);
   const tabRefs = useRef<Record<TabKey, HTMLButtonElement | null>>({
     translation: null,
     summary: null,
@@ -141,9 +142,13 @@ export function App() {
     const timer = window.setInterval(async () => {
       try {
         const fresh = await getDocumentDetail(docId);
+        pollFailCountRef.current = 0;
         setDetail(fresh);
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : String(err));
+        pollFailCountRef.current += 1;
+        if (pollFailCountRef.current >= 3) {
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+        }
       }
     }, 1800);
 

@@ -20,6 +20,11 @@ from typing import Callable, Optional, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+try:
+    from google import genai as _genai_mod  # type: ignore
+except ImportError:
+    _genai_mod = None
+
 from .schemas import (
     Analysis,
     Document,
@@ -115,13 +120,17 @@ def _resolve_google_api_key() -> str:
 
 def _get_client():
     api_key = _resolve_google_api_key()
-    try:
-        from google import genai  # type: ignore
-    except ImportError as exc:
-        raise ModelLayerError(
-            "MISSING_SDK",
-            "google-genai SDK (>=3.5.0) is not installed. Run `pip install -U google-genai`.",
-        ) from exc
+    genai = _genai_mod
+    if genai is None:
+        try:
+            from google import genai as _imported_genai  # type: ignore
+
+            genai = _imported_genai
+        except ImportError as exc:
+            raise ModelLayerError(
+                "MISSING_SDK",
+                "google-genai SDK (>=3.5.0) is not installed. Run `pip install -U google-genai`.",
+            ) from exc
     timeout_sec = float(os.environ.get("MODEL_TIMEOUT_SEC", "120"))
     timeout_ms = max(5_000, int(timeout_sec * 1000))
     return genai.Client(

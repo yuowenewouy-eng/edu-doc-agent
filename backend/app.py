@@ -50,7 +50,8 @@ def _use_stub() -> bool:
 def create_app(storage_dir: Optional[Path] = None) -> FastAPI:
     resolved_storage = storage_dir or Path(os.environ.get("STORAGE_DIR", str(REPO_ROOT / "data")))
     store = DocumentStore(resolved_storage)
-    executor = ThreadPoolExecutor(max_workers=4)
+    max_workers = max(1, int(os.environ.get("MODEL_MAX_WORKERS", "2")))
+    executor = ThreadPoolExecutor(max_workers=max_workers)
 
     app = FastAPI(
         title="Edu-Doc-Agent API",
