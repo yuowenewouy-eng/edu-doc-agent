@@ -12,6 +12,7 @@ short_description: Precision Lecture Translation, Summary & Traceable Quiz
 # Edu-Doc-Agent — 智能教学文档精准转译·总结·分析智能体
 
 > **Competition**: [ILMUcode : Jom Bina Hackathon (`competitions/2`)](https://hackathon.ilmu.ai/competitions/2)  
+> **Team (Monash University Malaysia)**: MINGYANG YU · CHENG JIANG · ZHENGWEI ZHANG  
 > **Target User**: Non-native international university students reading English STEM/CS lecture slides, handouts, and problem sets.  
 > **Core Model**: Google `gemini-4-carbon` via `google-genai >= 3.5.0` Interactions API.
 

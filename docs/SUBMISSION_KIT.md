@@ -64,6 +64,14 @@ Generic translators break inline/display math (`$...$`, `$$...$$`), mangle sourc
 - **Frontend (`frontend/`)**: React 19 + TypeScript + Vite SPA, KaTeX math rendering, dual/single-column reader, HTML5 Canvas celestial backdrop (`prefers-reduced-motion` compliant), `.docx`/`.md`/`.csv` client-side exporters.
 - **Backend (`backend/`)**: FastAPI + SQLite + PyMuPDF + python-docx + stdlib OpenXML `.pptx` parser + Tesseract OCR fallback (`26` unit & boundary tests passing).
 - **AI Layer (`model/`)**: Google Gemini Interactions API with Pydantic JSON schema validation, protected-span & helper-language script verification, and automatic retry/fallback.
+
+---
+
+## Team — Monash University Malaysia
+
+- **MINGYANG YU** (Team Lead)
+- **CHENG JIANG**
+- **ZHENGWEI ZHANG**
 ````
 
 ---
