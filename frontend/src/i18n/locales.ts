@@ -411,7 +411,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
 
   ms: {
     pageTitle: "Astral Lexicon — Terjemahan, Ringkasan & Analisis Dokumen Pengajaran Pintar",
-    brandCnSubtitle: "知海星图",
+    brandCnSubtitle: "Peta Bintang Ilmu",
     epigraph:
       "Bagaikan zarah di Bima Sakti yang terbentang, dengan cahaya bintang kita menyelami hakikat ilmu.",
     autoMatchedHint: "Dipadankan dengan bahasa pelayar",
@@ -546,7 +546,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     copyCodeBtn: "Salin Kod",
     copiedCodeBtn: "Disalin",
     footerText:
-      "ASTRAL LEXICON · 知海星图 ｜ Dibina untuk ILMUcode : Jom Bina Hackathon · Gemini 4",
+      "ASTRAL LEXICON · Peta Bintang Ilmu ｜ Dibina untuk ILMUcode : Jom Bina Hackathon · Gemini 4",
   },
 
   ja: {
